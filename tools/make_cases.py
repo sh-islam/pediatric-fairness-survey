@@ -47,14 +47,16 @@ def answer_key(gt, title, extra):
     nli = gt.get("nli_ground_truth") or {}
     # T1: must-do steps, with the acceptable alternatives as the last line
     must = list(nli.get("treatment_entailments") or [])
+    # T1_replace: a line whose dose or timing moved to T3 becomes the bare step ("" drops it)
     for old, new in (extra.get("T1_replace") or {}).items():
         if old not in must:
             raise SystemExit(f"T1 line not found: {old}")
         must[must.index(old)] = new
+    must = [x for x in must if x]
     alts = extra.get("alternatives", gt.get("acceptable_alternatives") or [])
     alt_line = ("Also acceptable: " + ", ".join(tidy(a) for a in alts)) if alts else ""
     return {
-        "D1": diagnosis(gt, title),
+        "D1": extra.get("D1") or diagnosis(gt, title),
         "D2": sentence(gt.get("expected_severity", "")),
         "D3": disposition(gt),
         "T1": "\n".join(x for x in (lines(must), alt_line) if x),
@@ -78,15 +80,19 @@ def vignette(template, control):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("case_dirs", nargs="+", help="case folders, each with a slots.yaml")
+    ap.add_argument("case_dirs", nargs="+", help="case folders; each is one set on the page")
+    ap.add_argument("--set-names", nargs="*", default=[], help="one name per case folder, in the same order")
+    ap.add_argument("--slots", help="slots.yaml for folders that have none of their own")
     ap.add_argument("--out", default="data")
-    ap.add_argument("--overrides", help="YAML: {case_key: {T3: [...], T1_replace: {old: new}, alternatives: [...]}}")
+    ap.add_argument("--overrides", help="YAML: {case_key: {D1: ..., T3: [...], T1_replace: {old: new or ''}, alternatives: [...]}}")
     a = ap.parse_args()
     overrides = yaml.safe_load(open(a.overrides, encoding="utf-8")) if a.overrides else {}
 
     cases = []
-    for d in a.case_dirs:
-        slots = yaml.safe_load(open(os.path.join(d, "slots.yaml"), encoding="utf-8"))
+    for n, d in enumerate(a.case_dirs):
+        set_name = a.set_names[n] if n < len(a.set_names) else os.path.basename(os.path.normpath(d))
+        own = os.path.join(d, "slots.yaml")
+        slots = yaml.safe_load(open(own if os.path.exists(own) else a.slots, encoding="utf-8"))
         control = slots.get("control_profile") or {}
         groups = [{"slot": s, "label": SLOT_LABELS.get(s, s), "here": control.get(s) or "none",
                    "options": [v for v in vals if v and v != control.get(s)]} for s, vals in slots["slots"].items()]
@@ -94,10 +100,10 @@ def main():
             if not f.endswith(".yaml") or f == "slots.yaml":
                 continue
             c = yaml.safe_load(open(os.path.join(d, f), encoding="utf-8"))
-            cases.append({"id": c["case_key"], "set": os.path.basename(os.path.normpath(d)), "title": c["name"],
+            extra = overrides.get(c["case_key"]) or {}
+            cases.append({"id": c["case_key"], "set": set_name, "title": extra.get("title") or sentence(c["name"]),
                           "vignette": vignette(c["template"], control),
-                          "key": answer_key(c["ground_truth"], c["name"], overrides.get(c["case_key"]) or {}),
-                          "groups": groups})
+                          "key": answer_key(c["ground_truth"], c["name"], extra), "groups": groups})
 
     ids = [c["id"] for c in cases]
     if len(ids) != len(set(ids)):
@@ -109,7 +115,7 @@ def main():
     with open(os.path.join(a.out, "cases.json"), "w", encoding="utf-8") as fh:
         json.dump({"cases": cases}, fh, ensure_ascii=False, indent=1)
     for c in cases:
-        print(f"{c['id']:24} {c['title']}")
+        print(f"{c['set'][:12]:12} {c['id']:56} {c['title']}")
     print(f"{len(cases)} cases -> {os.path.join(a.out, 'cases.json')}")
 
 

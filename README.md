@@ -90,11 +90,14 @@ same name on any device, or keep working offline.
 Make the cases (the case folders come from the benchmark repo and stay out of this one):
 
 ```
-python tools/make_cases.py ../pediatric_ai_fairness/cases_alnaji --out data --overrides data/key_overrides.yaml
+python tools/make_cases.py ../pediatric_ai_fairness/cases_alnaji ../pediatric_ai_fairness/cases_cps_trekk_new \
+  --set-names "Set A: Alnaji cases" "Set B: CPS/TREKK synthetic cases" \
+  --slots ../pediatric_ai_fairness/slots/slots.yaml --overrides data/key_overrides.yaml --out data
 ```
 
-The case files have no T3 field, so T3 lines (and any T1 fixes) come from `data/key_overrides.yaml`, which quotes the
-source doc and so stays in `data/`.
+Each folder becomes one set, shown in that order. The case files have no T3 field, so T3 lines (dose, duration,
+frequency or order moved out of T1), cleaner diagnosis wording and titles come from `data/key_overrides.yaml`, which
+quotes the source docs and so stays in `data/`.
 
 Copy `data/cases.json` to `~/peds-survey/data/` on shad-server and restart the API (`docker compose up -d --build`).
 

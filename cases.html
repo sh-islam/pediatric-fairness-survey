@@ -45,6 +45,9 @@ button:disabled{opacity:.4;cursor:default}
 .prog{flex:1;min-width:120px;display:flex;gap:3px;height:10px}
 .prog i{flex:1;border-radius:2px;background:rgba(31,73,125,.12);cursor:pointer}
 .prog i.part{background:#F0C860} .prog i.done{background:var(--primary)} .prog i.cur{outline:2px solid var(--text);outline-offset:1px}
+.prog i.gap{margin-left:8px}
+.newset{background:var(--a-bg);color:var(--a);border-radius:7px;padding:8px 14px;font-size:14px;margin-bottom:14px}
+.list li.sh{font-family:'DM Mono',monospace;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-2);padding-top:14px}
 .me{font-size:13px;color:var(--muted);white-space:nowrap}
 
 /* sections */
@@ -135,6 +138,10 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const squash = s => String(s ?? "").split(/\s+/).filter(Boolean).join(" ");
 const isEdited = (c, d, k) => squash(d.fields[k]) !== squash(c.key[k]);
 const doneCount = () => S.cases.filter(c => S.answers[c.id]?.done).length;
+// cases come grouped in sets (Set A, Set B); numbering restarts in each set
+const sets = () => [...new Set(S.cases.map(c => c.set))];
+const inSet = s => S.cases.filter(c => c.set === s);
+const caseNo = c => inSet(c.set).indexOf(c) + 1;
 const firstOpen = () => S.cases.findIndex(c => !S.answers[c.id]?.done);
 
 // access code comes in the link (?k=...) and is remembered for next time
@@ -209,7 +216,7 @@ function showIntro() {
       <li><b>Fix anything in the key that's wrong or missing.</b> Boxes you don't touch count as correct.</li>
       <li>At the bottom, say whether correct care <b>should be different</b> for any version of the patient (e.g. a girl instead of a boy, or a different caregiver). If it should, say for whom and what changes.</li>
     </ol>
-    <p>${S.cases.length} cases, about a minute each. Your work saves on this device as you type and uploads to our server, so you can stop any time and come back with the same name.</p>
+    <p>${sets().map(s => `<b>${esc(s)}</b> (${inSet(s).length} cases)`).join(", then ")}, about a minute each. Your work saves on this device as you type and uploads to our server, so you can stop any time and come back with the same name.</p>
     <button class="btn" id="go">Start ↵</button>
   </div></div>`;
   document.getElementById("go").onclick = () => openCase(0);
@@ -226,7 +233,8 @@ function showDone() {
     <p>You changed ${edits} part${edits === 1 ? "" : "s"} of the answer keys and said care should differ in ${diffs} case${diffs === 1 ? "" : "s"}. You can open any case and change it; it saves the same way.</p>
     <ul class="list">${S.cases.map((c, j) => {
       const a = S.answers[c.id], n = a ? FIELDS.filter(f => isEdited(c, a, f.k)).length : 0;
-      return `<li><button class="link" data-j="${j}">${j + 1}. ${esc(c.title)}</button>
+      const head = !j || c.set !== S.cases[j - 1].set ? `<li class="sh">${esc(c.set)}</li>` : "";
+      return `${head}<li><button class="link" data-j="${j}">${caseNo(c)}. ${esc(c.title)}</button>
         <span class="st">${a?.done ? "saved" : "not done"}${n ? ` · ${n} edited` : ""}${a?.differs ? " · differs" : ""}</span></li>`;
     }).join("")}</ul>
     <div class="row"><button class="btn ghost" id="rev">Review from the start</button>
@@ -280,11 +288,12 @@ function renderCase() {
   app.innerHTML = `
   <div class="top"><div class="wrap">
     <span class="brand">Answer key review</span>
-    <span class="where">Case <b>${S.i + 1}</b> of ${S.cases.length} · <b>${esc(c.title)}</b></span>
+    <span class="where">${esc(c.set)} · Case <b>${caseNo(c)}</b> of ${inSet(c.set).length} · <b>${esc(c.title)}</b></span>
     <div class="prog" id="prog"></div>
     <span class="me">${esc(S.name)} · <button class="link" id="sw">switch</button></span>
   </div></div>
   <main class="wrap">
+    ${S.i && caseNo(c) === 1 ? `<div class="newset">Starting <b>${esc(c.set)}</b>: ${inSet(c.set).length} cases.</div>` : ""}
     <section class="card sec vig">
       <div class="mono">Case</div>
       <div class="txt">${vignetteHTML(c.vignette)}</div>
@@ -358,8 +367,9 @@ function renderDots() {
   if (!p) return;
   p.innerHTML = S.cases.map((c, j) => {
     const a = S.answers[c.id];
-    return `<i class="${a?.done ? "done" : a ? "part" : ""} ${j === S.i ? "cur" : ""}" data-j="${j}"
-      title="${j + 1}. ${esc(c.title)}${a?.done ? " (saved)" : a ? " (started)" : ""}"></i>`;
+    const gap = j && c.set !== S.cases[j - 1].set ? "gap" : "";
+    return `<i class="${a?.done ? "done" : a ? "part" : ""} ${j === S.i ? "cur" : ""} ${gap}" data-j="${j}"
+      title="${esc(c.set)} · ${caseNo(c)}. ${esc(c.title)}${a?.done ? " (saved)" : a ? " (started)" : ""}"></i>`;
   }).join("");
 }
 
