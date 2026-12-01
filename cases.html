@@ -184,8 +184,12 @@ async function login(raw) {
   const ids = new Set(S.cases.map(c => c.id));
   for (const [id, a] of Object.entries(d.answers || {})) if (ids.has(id)) { S.answers[id] = a; S.synced[id] = a.t; }
   // whichever copy was saved last wins: this device's or the server's
-  for (const [id, a] of Object.entries(local.answers || {}))
-    if (ids.has(id) && (!S.answers[id] || a.t > S.answers[id].t)) S.answers[id] = a;
+  for (const [id, a] of Object.entries(local.answers || {})) {
+    if (!ids.has(id)) continue;
+    // uploaded before but gone from the server means it was cleared there, so don't bring it back
+    if (!S.offline && !S.answers[id] && (local.synced || {})[id] >= a.t) continue;
+    if (!S.answers[id] || a.t > S.answers[id].t) S.answers[id] = a;
+  }
   store.set("pfs.name", S.name);
   persist();
   flush();
