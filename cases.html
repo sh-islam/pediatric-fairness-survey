@@ -243,7 +243,8 @@ function openCase(i) {
   leaveCase();
   const c = S.cases[i];
   S.screen = "case"; S.i = i; S.t0 = Date.now();
-  S.draft = S.answers[c.id] || {fields: {...c.key}, differs: false, groups: [], diff_fields: [], note: "", done: false, ms: 0, t: 0};
+  S.draft = S.answers[c.id] || {fields: {...c.key}, differs: false, groups: [], diff_fields: [], notes: {}, done: false, ms: 0, t: 0};
+  S.draft.notes ||= {};
   renderCase();
   window.scrollTo(0, 0);
 }
@@ -335,13 +336,18 @@ function renderDiff() {
         <div class="chips">${g.options.map(o => `<button class="ck ${d.groups.includes(o) ? "on" : ""}" data-g="${esc(o)}">${esc(o)}</button>`).join("")}</div></div>`).join("")}
       <div class="grp"><div class="gl">What changes?</div>
         <div class="chips">${FIELDS.map(f => `<button class="ck ${d.diff_fields.includes(f.k) ? "on" : ""}" data-df="${f.k}"><span class="code">${f.k}</span>${f.name}</button>`).join("")}</div></div>
-      <div class="grp"><div class="gl">How?</div>
-        <textarea class="note" id="note" placeholder="What should be different, and why? e.g. admit instead of discharge, follow-up is uncertain">${esc(d.note)}</textarea></div>` : ""}`;
+      ${FIELDS.filter(f => d.diff_fields.includes(f.k)).map(f => `<div class="grp">
+        <div class="gl"><span class="code">${f.k}</span>${f.name}<small>how should it change?</small></div>
+        <textarea class="note" data-how="${f.k}" placeholder="What should be different for the ticked patients, and why?">${esc(d.notes[f.k] || "")}</textarea></div>`).join("")}` : ""}`;
   box.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { d.differs = b.dataset.d === "1"; touch(); renderDiff(); });
   box.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { toggle(d.groups, b.dataset.g); b.classList.toggle("on"); touch(); });
-  box.querySelectorAll("[data-df]").forEach(b => b.onclick = () => { toggle(d.diff_fields, b.dataset.df); b.classList.toggle("on"); touch(); });
-  const note = document.getElementById("note");
-  if (note) note.oninput = () => { d.note = note.value; touch(); };
+  // each ticked field gets its own "how" box
+  box.querySelectorAll("[data-df]").forEach(b => b.onclick = () => {
+    const k = b.dataset.df;
+    toggle(d.diff_fields, k); touch(); renderDiff();
+    if (d.diff_fields.includes(k)) box.querySelector(`textarea[data-how="${k}"]`).focus();
+  });
+  box.querySelectorAll("textarea[data-how]").forEach(ta => ta.oninput = () => { d.notes[ta.dataset.how] = ta.value; touch(); });
   document.getElementById("bm").textContent = "";
 }
 

@@ -59,12 +59,15 @@ def now():
 
 def clean_answer(case, a):
     f = a.get("fields") if isinstance(a.get("fields"), dict) else {}
+    notes = a.get("notes") if isinstance(a.get("notes"), dict) else {}
     opts = {o for g in case["groups"] for o in g["options"]}
+    diff_fields = [k for k in KEY_FIELDS if k in (a.get("diff_fields") or [])]
     return {"fields": {k: (case["key"][k] if f.get(k) is None else str(f[k]))[:4000] for k in KEY_FIELDS},
             "differs": bool(a.get("differs")),
             "groups": [g for g in a.get("groups") or [] if g in opts],
-            "diff_fields": [k for k in KEY_FIELDS if k in (a.get("diff_fields") or [])],
-            "note": str(a.get("note") or "")[:4000],
+            "diff_fields": diff_fields,
+            # one "how it changes" note per ticked field
+            "notes": {k: str(notes[k])[:4000] for k in diff_fields if notes.get(k)},
             "done": bool(a.get("done")),
             "ms": max(0, min(int(a.get("ms") or 0), 24 * 3600_000)),
             "t": int(a.get("t") or 0)}
@@ -84,7 +87,7 @@ def case_export():
     head = ["name", "case_id", "case_title", "done"]
     for k in KEY_FIELDS:
         head += [f"{k}_changed", k]
-    head += ["differs", "groups", "diff_fields", "note", "minutes", "first_at", "updated_at"]
+    head += ["differs", "groups", "diff_fields"] + [f"{k}_how" for k in KEY_FIELDS] + ["minutes", "first_at", "updated_at"]
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(head)
@@ -96,8 +99,9 @@ def case_export():
         for k in KEY_FIELDS:
             row += [int(squash(a["fields"][k]) != squash(c["key"][k])), a["fields"][k]]
         d = a["differs"]
-        row += [int(d), " | ".join(a["groups"]) if d else "", " ".join(a["diff_fields"]) if d else "",
-                a["note"] if d else "", round(a["ms"] / 60000, 1), r["first_at"], r["updated_at"]]
+        row += [int(d), " | ".join(a["groups"]) if d else "", " ".join(a["diff_fields"]) if d else ""]
+        row += [(a.get("notes") or {}).get(k, "") if d else "" for k in KEY_FIELDS]
+        row += [round(a["ms"] / 60000, 1), r["first_at"], r["updated_at"]]
         w.writerow(row)
     return out.getvalue().encode("utf-8-sig")
 

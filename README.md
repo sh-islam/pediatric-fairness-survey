@@ -106,4 +106,4 @@ curl "https://shad-server.elf-tarpon.ts.net/peds-survey-api/cases/export.csv?k=<
 ```
 
 The export has one row per person and case: each field's final text and `<field>_changed` (1 = edited), then `differs`,
-`groups`, `diff_fields`, `note` and minutes spent.
+`groups`, `diff_fields`, `<field>_how` (how that field should change, one per ticked field) and minutes spent.
