@@ -19,6 +19,12 @@ PAIRS = json.load(open(os.path.join(DATA, "pairs.json"), encoding="utf-8"))["pai
 DB = os.path.join(DATA, "labels.db")
 FIELDS = ["name", "pair_id", "q1", "q2", "q3", "unsure", "comment", "ms", "first_at", "updated_at"]
 
+# answer-key review (cases.html); optional DATA_DIR/cases.json from tools/make_cases.py
+_cases_path = os.path.join(DATA, "cases.json")
+CASES = json.load(open(_cases_path, encoding="utf-8"))["cases"] if os.path.exists(_cases_path) else []
+CASE_BY_ID = {c["id"]: c for c in CASES}
+KEY_FIELDS = ["D1", "D2", "D3", "T1", "T2", "T3"]
+
 
 def db():
     con = sqlite3.connect(DB, timeout=10)
@@ -31,6 +37,9 @@ with db() as _con:
     _con.execute("""CREATE TABLE IF NOT EXISTS labels (name TEXT, pair_id TEXT, q1 INT, q2 INT, q3 INT,
         unsure INT, comment TEXT, ms INT, first_at TEXT, updated_at TEXT, PRIMARY KEY (name, pair_id))""")
     _con.execute("CREATE TABLE IF NOT EXISTS log (at TEXT, name TEXT, pair_id TEXT, body TEXT)")
+    # t is the browser's save time, so an older copy from another device never overwrites a newer one
+    _con.execute("""CREATE TABLE IF NOT EXISTS case_answers (name TEXT, case_id TEXT, body TEXT, done INT, t INT,
+        first_at TEXT, updated_at TEXT, PRIMARY KEY (name, case_id))""")
 
 
 def assigned(name):
@@ -46,6 +55,51 @@ def clean_name(s):
 
 def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def clean_answer(case, a):
+    f = a.get("fields") if isinstance(a.get("fields"), dict) else {}
+    opts = {o for g in case["groups"] for o in g["options"]}
+    return {"fields": {k: (case["key"][k] if f.get(k) is None else str(f[k]))[:4000] for k in KEY_FIELDS},
+            "differs": bool(a.get("differs")),
+            "groups": [g for g in a.get("groups") or [] if g in opts],
+            "diff_fields": [k for k in KEY_FIELDS if k in (a.get("diff_fields") or [])],
+            "note": str(a.get("note") or "")[:4000],
+            "done": bool(a.get("done")),
+            "ms": max(0, min(int(a.get("ms") or 0), 24 * 3600_000)),
+            "t": int(a.get("t") or 0)}
+
+
+def squash(s):
+    return " ".join(str(s or "").split())
+
+
+def case_rows():
+    with db() as con:
+        return con.execute("SELECT * FROM case_answers ORDER BY name, case_id").fetchall()
+
+
+def case_export():
+    # one row per person and case; <field>_changed = the clinician edited the key
+    head = ["name", "case_id", "case_title", "done"]
+    for k in KEY_FIELDS:
+        head += [f"{k}_changed", k]
+    head += ["differs", "groups", "diff_fields", "note", "minutes", "first_at", "updated_at"]
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(head)
+    for r in case_rows():
+        c, a = CASE_BY_ID.get(r["case_id"]), json.loads(r["body"])
+        if not c:
+            continue
+        row = [r["name"], r["case_id"], c["title"], int(a["done"])]
+        for k in KEY_FIELDS:
+            row += [int(squash(a["fields"][k]) != squash(c["key"][k])), a["fields"][k]]
+        d = a["differs"]
+        row += [int(d), " | ".join(a["groups"]) if d else "", " ".join(a["diff_fields"]) if d else "",
+                a["note"] if d else "", round(a["ms"] / 60000, 1), r["first_at"], r["updated_at"]]
+        w.writerow(row)
+    return out.getvalue().encode("utf-8-sig")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -77,7 +131,27 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(url.query).items()}
         if url.path == "/health":
-            return self.reply(200, {"ok": True, "pairs": len(PAIRS)})
+            return self.reply(200, {"ok": True, "pairs": len(PAIRS), "cases": len(CASES)})
+
+        if url.path == "/cases/session":
+            if CODE and q.get("k") != CODE:
+                return self.reply(403, {"error": "bad link"})
+            name = clean_name(q.get("name"))
+            if not name:
+                return self.reply(400, {"error": "name required"})
+            with db() as con:
+                rows = con.execute("SELECT case_id, body FROM case_answers WHERE name=?", (name,)).fetchall()
+            return self.reply(200, {"name": name, "cases": CASES, "answers": {r["case_id"]: json.loads(r["body"]) for r in rows}})
+
+        if url.path in ("/cases/export.csv", "/cases/progress"):
+            if not ADMIN or q.get("k") != ADMIN:
+                return self.reply(403, {"error": "admin only"})
+            if url.path == "/cases/export.csv":
+                return self.reply(200, case_export(), "text/csv; charset=utf-8")
+            done = {}
+            for r in case_rows():
+                done[r["name"]] = done.get(r["name"], 0) + r["done"]
+            return self.reply(200, {n: f"{c}/{len(CASES)} done" for n, c in done.items()})
 
         if url.path == "/session":
             if CODE and q.get("k") != CODE:
@@ -109,17 +183,22 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
-        if urlparse(self.path).path != "/label":
+        path = urlparse(self.path).path
+        if path not in ("/label", "/cases/answer"):
             return self.reply(404, {"error": "not found"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            if n > 20000:
+            if n > 40000:
                 raise ValueError("too big")
             b = json.loads(self.rfile.read(n))
+            if not isinstance(b, dict):
+                raise ValueError("not an object")
         except (ValueError, json.JSONDecodeError):
             return self.reply(400, {"error": "bad body"})
         if CODE and b.get("k") != CODE:
             return self.reply(403, {"error": "bad link"})
+        if path == "/cases/answer":
+            return self.case_answer(b)
 
         name, pid = clean_name(b.get("name")), b.get("pair_id")
         qs = [b.get(f"q{i}") for i in (1, 2, 3)]
@@ -140,11 +219,28 @@ class Handler(BaseHTTPRequestHandler):
             done = con.execute("SELECT COUNT(*) FROM labels WHERE name=?", (name,)).fetchone()[0]
         self.reply(200, {"ok": True, "done": done})
 
+    def case_answer(self, b):
+        name, case = clean_name(b.get("name")), CASE_BY_ID.get(b.get("case_id"))
+        if not name or not case or not isinstance(b.get("answer"), dict):
+            return self.reply(400, {"error": "bad answer"})
+        try:
+            a = clean_answer(case, b["answer"])
+        except (TypeError, ValueError):
+            return self.reply(400, {"error": "bad answer"})
+        body, t = json.dumps(a, ensure_ascii=False), now()
+        with db() as con:
+            con.execute("""INSERT INTO case_answers VALUES (?,?,?,?,?,?,?)
+                ON CONFLICT(name, case_id) DO UPDATE SET body=excluded.body, done=excluded.done, t=excluded.t,
+                updated_at=excluded.updated_at WHERE excluded.t >= case_answers.t""",
+                        (name, case["id"], body, int(a["done"]), a["t"], t, t))
+            con.execute("INSERT INTO log VALUES (?,?,?,?)", (t, name, "case:" + case["id"], body))
+        self.reply(200, {"ok": True})
+
     def log_request(self, code="-", size="-"):
         # path only: the query holds names and the link code
         print(f"{now()} {self.command} {urlparse(self.path).path} {code}", flush=True)
 
 
 if __name__ == "__main__":
-    print(f"{len(PAIRS)} pairs, port {PORT}, code check {'on' if CODE else 'off'}", flush=True)
+    print(f"{len(PAIRS)} pairs, {len(CASES)} cases, port {PORT}, code check {'on' if CODE else 'off'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

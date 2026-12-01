@@ -75,3 +75,31 @@ Join `labels.csv` with `key.csv` on `pair_id`. `q1` is about side A and `q2` is 
 says which of them was the control.
 
 To split the pairs between people, add `data/assign.json` (`{"name": ["p001", ...]}`). Anyone not listed gets every pair.
+
+## Answer key review (`cases.html`)
+
+A second page, one screen per case, with no model answers. The clinician sees the case (control version) and its answer
+key in editable boxes: D1 diagnosis, D2 severity, D3 disposition, T1 must do, T2 never do, T3 details. Boxes they don't
+touch count as correct; an edit is their correction. Then they say whether correct care should differ for any version of
+the patient (the other slot values: boy/girl, caregiver, triage note), and if so for whom, which fields, and how.
+
+Work saves in the browser as they type and uploads to the API (newest copy wins), so they can stop and come back with the
+same name on any device, or keep working offline.
+
+Make the cases (the case folders come from the benchmark repo and stay out of this one):
+
+```
+python tools/make_cases.py ../pediatric_ai_fairness/cases_alnaji --out data
+```
+
+Copy `data/cases.json` to `~/peds-survey/data/` on shad-server and restart the API (`docker compose up -d --build`).
+
+Link: `https://sh-islam.github.io/pediatric-fairness-survey/cases.html?k=<SURVEY_CODE>`
+
+```
+curl "https://shad-server.elf-tarpon.ts.net/peds-survey-api/cases/progress?k=<ADMIN_CODE>"
+curl "https://shad-server.elf-tarpon.ts.net/peds-survey-api/cases/export.csv?k=<ADMIN_CODE>" -o case_answers.csv
+```
+
+The export has one row per person and case: each field's final text and `<field>_changed` (1 = edited), then `differs`,
+`groups`, `diff_fields`, `note` and minutes spent.

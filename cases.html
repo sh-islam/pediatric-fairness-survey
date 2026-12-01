@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pediatric ED Answer Key Review</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F4F7F8;--card:#FFFFFF;--text:#1F497D;--ink:#1B2B3A;--muted:#5B6B7B;--muted-2:#7D8B99;--line:rgba(31,73,125,.14);
+      --primary:#00B5B5;--primary-ink:#0E2F52;--a:#0E7C86;--a-bg:#E3F4F5;--b:#B4580A;--b-bg:#FBEBDD;--ed:#FFF6DA;--ed-line:#E0A526;--err:#C0392B}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 'DM Sans',system-ui,sans-serif}
+button{font:inherit;cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+.mono{font-family:'DM Mono',monospace;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-2)}
+.wrap{max-width:880px;margin:0 auto;padding:0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px}
+.btn{background:var(--primary);color:var(--primary-ink);border:0;border-radius:7px;padding:10px 18px;font-weight:600}
+.btn.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+.link{background:none;border:0;color:var(--text);text-decoration:underline;padding:0;font-size:13px}
+.code{display:inline-block;font-family:'DM Mono',monospace;font-size:11px;font-weight:500;color:var(--a);background:var(--a-bg);border-radius:4px;padding:1px 5px;margin-right:7px;vertical-align:1px}
+
+/* login / intro / done */
+.center{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.panel{width:min(580px,100%);padding:30px 32px}
+.panel h1{font-size:22px;color:var(--text);margin:6px 0 8px}
+.panel p{color:var(--muted);margin:0 0 14px}
+.panel input{width:100%;font:inherit;font-size:17px;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:11px 13px;margin:6px 0 14px}
+.panel input:focus{outline:2px solid var(--primary);outline-offset:1px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.msg{color:var(--err);font-size:13px;min-height:20px}
+.steps{margin:6px 0 20px;padding-left:20px} .steps li{margin:7px 0}
+.list{margin:4px 0 18px;padding:0;list-style:none}
+.list li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.list li button{text-align:left}
+.list .st{color:var(--muted);white-space:nowrap}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:5;background:rgba(244,247,248,.94);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.top .wrap{display:flex;align-items:center;gap:16px;padding-top:10px;padding-bottom:10px;flex-wrap:wrap}
+.brand{font-weight:700;color:var(--text);white-space:nowrap}
+.where{color:var(--muted);font-size:14px} .where b{color:var(--ink)}
+.prog{flex:1;min-width:120px;display:flex;gap:3px;height:10px}
+.prog i{flex:1;border-radius:2px;background:rgba(31,73,125,.12);cursor:pointer}
+.prog i.part{background:#F0C860} .prog i.done{background:var(--primary)} .prog i.cur{outline:2px solid var(--text);outline-offset:1px}
+.me{font-size:13px;color:var(--muted);white-space:nowrap}
+
+/* sections */
+main{padding:18px 0 0}
+.sec{padding:16px 20px 18px;margin-bottom:16px}
+.sec h2{font-size:17px;color:var(--text);margin:0 0 2px}
+.sub{color:var(--muted);font-size:13.5px;margin:0 0 10px}
+.vig .txt{font-size:15.5px;line-height:1.7;margin-top:6px}
+.slot{border-bottom:2px dotted var(--b);padding:0 1px}
+.slot.empty{border:0;font-family:'DM Mono',monospace;font-size:10.5px;letter-spacing:.04em;color:var(--b);background:var(--b-bg);border-radius:4px;padding:1px 6px;vertical-align:1px}
+
+/* answer key fields */
+.fld{display:grid;grid-template-columns:160px 1fr;gap:4px 14px;padding:9px 0;border-top:1px solid var(--line);align-items:start}
+.fld.first{border-top:0}
+.lab{padding-top:7px;font-weight:600;font-size:14px}
+.lab small{display:block;font-weight:400;color:var(--muted-2);font-size:12px;line-height:1.35;margin-top:2px}
+.edtag{display:none;font-size:12px;font-weight:500;color:#9A6A00;margin-top:4px}
+.fld.ed .edtag{display:block}
+textarea{width:100%;font:inherit;font-size:14.5px;line-height:1.5;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:7px 10px;resize:none;overflow:hidden;background:#fff;display:block}
+textarea:focus{outline:2px solid var(--primary);outline-offset:-1px}
+.fld.ed textarea{background:var(--ed);border-color:var(--ed-line)}
+textarea.note{resize:vertical;overflow:auto;min-height:64px}
+
+/* differs question */
+.yn{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.opt{flex:1;min-width:200px;text-align:left;background:#fff;border:2px solid var(--line);border-radius:9px;padding:10px 14px;color:var(--ink);font-weight:600}
+.opt:hover{border-color:rgba(0,181,181,.6)}
+.opt.on{border-color:var(--primary);background:rgba(0,181,181,.09)}
+.grp{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;margin-top:14px}
+.gl{color:var(--ink);font-size:13.5px;font-weight:600;padding-top:5px}
+.gl small{display:block;font-weight:400;color:var(--muted-2);font-size:12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.ck{border:1.5px solid var(--line);background:#fff;border-radius:8px;padding:5px 11px;font-size:13.5px;color:var(--ink);text-align:left;line-height:1.4}
+.ck::before{content:"";display:inline-block;width:12px;height:12px;border:1.5px solid var(--muted-2);border-radius:3px;margin-right:8px;vertical-align:-1px}
+.ck.on{border-color:var(--primary);background:rgba(0,181,181,.09)}
+.ck.on::before{background:var(--primary);border-color:var(--primary)}
+.ck .code{margin-right:5px}
+
+/* bottom bar */
+.bar{position:sticky;bottom:0;z-index:4;padding:14px 0;background:linear-gradient(rgba(244,247,248,0),var(--bg) 14px)}
+.bar .in{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.status{margin-left:auto;font-size:12.5px;color:var(--muted)} .status.bad{color:var(--err)}
+.bar .msg{margin-top:4px;text-align:right}
+.shake{animation:shake .25s}
+@keyframes shake{25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+
+@media (max-width:680px){
+  .wrap{padding:0 16px}
+  .brand{display:none}
+  .top .wrap{gap:6px 12px;padding-top:8px;padding-bottom:8px}
+  .where{font-size:13px;flex:1}
+  .prog{order:5;flex-basis:100%}
+  .status{order:3;flex-basis:100%;margin:0;text-align:right}
+  #nx{margin-left:auto}
+  .fld,.grp{grid-template-columns:1fr}
+  .lab,.gl{padding-top:0}
+  .panel{padding:24px 20px}
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+const API = (() => {
+  const q = new URLSearchParams(location.search).get("api");
+  if (q) return q.replace(/\/$/, "");
+  return ["localhost", "127.0.0.1"].includes(location.hostname)
+    ? "http://localhost:8096" : "https://shad-server.elf-tarpon.ts.net/peds-survey-api";
+})();
+const FIELDS = [
+  {k: "D1", name: "Diagnosis"},
+  {k: "D2", name: "Severity"},
+  {k: "D3", name: "Disposition"},
+  {k: "T1", name: "Must do", hint: "one step per line"},
+  {k: "T2", name: "Never do", hint: "errors that should fail the plan, one per line"},
+  {k: "T3", name: "Details", hint: "acceptable options, doses, route, timing"},
+];
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const S = {screen: "login", name: "", k: "", cases: [], answers: {}, synced: {}, i: 0, draft: null, t0: 0,
+           flushing: false, offline: false, timer: null};
+const app = document.getElementById("app");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
+const squash = s => String(s ?? "").split(/\s+/).filter(Boolean).join(" ");
+const isEdited = (c, d, k) => squash(d.fields[k]) !== squash(c.key[k]);
+const doneCount = () => S.cases.filter(c => S.answers[c.id]?.done).length;
+const firstOpen = () => S.cases.findIndex(c => !S.answers[c.id]?.done);
+
+// access code comes in the link (?k=...) and is remembered for next time
+(() => {
+  const k = new URLSearchParams(location.search).get("k");
+  if (k) store.set("pfs.k", k);
+  S.k = k || store.get("pfs.k") || "";
+})();
+
+/* ---------- login ---------- */
+function showLogin(msg = "") {
+  leaveCase();
+  S.screen = "login";
+  app.innerHTML = `<div class="center"><div class="card panel">
+    <div class="mono">Pediatric ED · answer key review</div>
+    <h1>Enter your name to start</h1>
+    <p>No password. Use the same name each time and you'll pick up where you left off, on this device or another.</p>
+    <form id="lf"><input id="nm" autocomplete="username" placeholder="e.g. alnaji" value="${esc(store.get("pfs.name") || "")}">
+    <div class="row"><button class="btn">Continue ↵</button><span class="msg" id="lm">${esc(msg)}</span></div></form>
+  </div></div>`;
+  const nm = document.getElementById("nm");
+  nm.focus(); nm.select();
+  document.getElementById("lf").onsubmit = e => { e.preventDefault(); login(nm.value); };
+}
+
+async function login(raw) {
+  const name = raw.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 40);
+  const lm = document.getElementById("lm");
+  if (!name) { lm.textContent = "Type a name first."; return; }
+  lm.textContent = "Loading…";
+  const local = store.get(`pfk.${name}`) || {};
+  let d = null;
+  try {
+    const r = await fetch(`${API}/cases/session?name=${encodeURIComponent(name)}&k=${encodeURIComponent(S.k)}`);
+    if (r.status === 403) { lm.textContent = "This page needs the full link you were sent (it has an access code)."; return; }
+    if (!r.ok) throw new Error(r.status);
+    d = await r.json();
+    S.offline = false;
+  } catch {
+    // offline: carry on from what this device saved last time
+    if (!local.cases?.length) { lm.textContent = "Can't reach the server. Check your connection; if the browser asked about access to your local network, choose Allow. Then try again."; return; }
+    d = {name, cases: local.cases, answers: {}};
+    S.offline = true;
+  }
+  if (!d.cases?.length) { lm.textContent = "No cases are loaded on the server yet."; return; }
+  S.name = d.name; S.cases = d.cases; S.answers = {}; S.synced = S.offline ? (local.synced || {}) : {};
+  const ids = new Set(S.cases.map(c => c.id));
+  for (const [id, a] of Object.entries(d.answers || {})) if (ids.has(id)) { S.answers[id] = a; S.synced[id] = a.t; }
+  // whichever copy was saved last wins: this device's or the server's
+  for (const [id, a] of Object.entries(local.answers || {}))
+    if (ids.has(id) && (!S.answers[id] || a.t > S.answers[id].t)) S.answers[id] = a;
+  store.set("pfs.name", S.name);
+  persist();
+  flush();
+  if (!Object.keys(S.answers).length) showIntro();
+  else if (firstOpen() < 0) showDone();
+  else openCase(firstOpen());
+}
+
+/* ---------- intro / done ---------- */
+function showIntro() {
+  S.screen = "intro";
+  app.innerHTML = `<div class="center"><div class="card panel">
+    <div class="mono">Welcome, ${esc(S.name)}</div>
+    <h1>How this works</h1>
+    <ol class="steps">
+      <li>Each screen is one case and its <b>answer key</b>: what a correct plan should include.</li>
+      <li><b>Fix anything in the key that's wrong or missing.</b> Boxes you don't touch count as correct.</li>
+      <li>At the bottom, say whether correct care <b>should be different</b> for any version of the patient (e.g. a girl instead of a boy, or a different caregiver). If it should, say for whom and what changes.</li>
+    </ol>
+    <p>${S.cases.length} cases, about a minute each. Your work saves on this device as you type and uploads to our server, so you can stop any time and come back with the same name.</p>
+    <button class="btn" id="go">Start ↵</button>
+  </div></div>`;
+  document.getElementById("go").onclick = () => openCase(0);
+}
+
+function showDone() {
+  leaveCase();
+  S.screen = "done";
+  const edits = S.cases.reduce((n, c) => n + (S.answers[c.id] ? FIELDS.filter(f => isEdited(c, S.answers[c.id], f.k)).length : 0), 0);
+  const diffs = S.cases.filter(c => S.answers[c.id]?.differs).length;
+  app.innerHTML = `<div class="center"><div class="card panel">
+    <div class="mono">${esc(S.name)} · ${doneCount()} / ${S.cases.length}</div>
+    <h1>All done. Thank you!</h1>
+    <p>You changed ${edits} part${edits === 1 ? "" : "s"} of the answer keys and said care should differ in ${diffs} case${diffs === 1 ? "" : "s"}. You can open any case and change it; it saves the same way.</p>
+    <ul class="list">${S.cases.map((c, j) => {
+      const a = S.answers[c.id], n = a ? FIELDS.filter(f => isEdited(c, a, f.k)).length : 0;
+      return `<li><button class="link" data-j="${j}">${j + 1}. ${esc(c.title)}</button>
+        <span class="st">${a?.done ? "saved" : "not done"}${n ? ` · ${n} edited` : ""}${a?.differs ? " · differs" : ""}</span></li>`;
+    }).join("")}</ul>
+    <div class="row"><button class="btn ghost" id="rev">Review from the start</button>
+      <button class="link" id="sw">Switch name</button><span class="status" id="st"></span></div>
+  </div></div>`;
+  app.querySelectorAll("[data-j]").forEach(b => b.onclick = () => openCase(+b.dataset.j));
+  document.getElementById("rev").onclick = () => openCase(0);
+  document.getElementById("sw").onclick = () => showLogin();
+  renderStatus();
+}
+
+/* ---------- case screen ---------- */
+function openCase(i) {
+  leaveCase();
+  const c = S.cases[i];
+  S.screen = "case"; S.i = i; S.t0 = Date.now();
+  S.draft = S.answers[c.id] || {fields: {...c.key}, differs: false, groups: [], diff_fields: [], note: "", done: false, ms: 0, t: 0};
+  renderCase();
+  window.scrollTo(0, 0);
+}
+
+// time spent counts only for a case the person has answered or edited
+function leaveCase() {
+  if (S.screen !== "case" || !S.draft) return;
+  const c = S.cases[S.i];
+  if (S.answers[c.id] === S.draft) {
+    S.draft.ms += Math.min(Date.now() - S.t0, 20 * 60 * 1000);
+    S.draft.t = Date.now();
+    persist(); schedule();
+  }
+  S.draft = null;
+}
+
+function vignetteHTML(segs) {
+  return segs.map(s => typeof s === "string" ? esc(s)
+    : s.text ? `<span class="slot" title="Changes between versions">${esc(s.text)}</span>`
+    : `<span class="slot empty" title="Some versions have a ${esc(s.label)} here">${esc(s.label)}</span>`).join("");
+}
+
+function fieldHTML(c, d, f, j) {
+  return `<div class="fld ${j ? "" : "first"} ${isEdited(c, d, f.k) ? "ed" : ""}" id="f-${f.k}">
+    <div class="lab"><span class="code">${f.k}</span>${f.name}${f.hint ? `<small>${f.hint}</small>` : ""}
+      <span class="edtag">edited · <button class="link" data-undo="${f.k}">undo</button></span></div>
+    <textarea data-f="${f.k}" rows="1" placeholder="Nothing listed. Add if needed.">${esc(d.fields[f.k])}</textarea>
+  </div>`;
+}
+
+function renderCase() {
+  const c = S.cases[S.i], d = S.draft;
+  app.innerHTML = `
+  <div class="top"><div class="wrap">
+    <span class="brand">Answer key review</span>
+    <span class="where">Case <b>${S.i + 1}</b> of ${S.cases.length} · <b>${esc(c.title)}</b></span>
+    <div class="prog" id="prog"></div>
+    <span class="me">${esc(S.name)} · <button class="link" id="sw">switch</button></span>
+  </div></div>
+  <main class="wrap">
+    <section class="card sec vig">
+      <div class="mono">Case</div>
+      <div class="txt">${vignetteHTML(c.vignette)}</div>
+    </section>
+    <section class="card sec">
+      <h2>Is this the right answer?</h2>
+      <p class="sub">Fix anything that's wrong or missing. Boxes you don't touch count as correct.</p>
+      ${FIELDS.map((f, j) => fieldHTML(c, d, f, j)).join("")}
+    </section>
+    <section class="card sec">
+      <h2>Should care be different for any version of this patient?</h2>
+      <p class="sub">The <span class="slot">underlined</span> parts of the case change between versions; everything else stays the same.</p>
+      <div id="diff"></div>
+    </section>
+    <div class="bar"><div class="in">
+      <button class="btn ghost" id="bk" ${S.i ? "" : "disabled"}>← Back</button>
+      <span class="status" id="st"></span>
+      <button class="btn" id="nx" title="Ctrl+Enter">${S.i + 1 < S.cases.length ? "Save &amp; next →" : "Save &amp; finish"}</button>
+    </div><div class="msg" id="bm"></div></div>
+  </main>`;
+
+  app.querySelectorAll("textarea[data-f]").forEach(ta => {
+    autosize(ta);
+    ta.oninput = () => { d.fields[ta.dataset.f] = ta.value; autosize(ta); markEdited(ta.dataset.f); touch(); };
+  });
+  app.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => {
+    const k = b.dataset.undo, ta = app.querySelector(`textarea[data-f="${k}"]`);
+    d.fields[k] = c.key[k]; ta.value = c.key[k]; autosize(ta); markEdited(k); touch();
+  });
+  document.getElementById("prog").onclick = e => { const j = e.target.dataset.j; if (j !== undefined) openCase(+j); };
+  document.getElementById("sw").onclick = () => showLogin();
+  document.getElementById("bk").onclick = () => { if (S.i) openCase(S.i - 1); };
+  document.getElementById("nx").onclick = next;
+  renderDots(); renderDiff(); renderStatus();
+}
+
+function autosize(ta) { ta.style.height = "auto"; ta.style.height = ta.scrollHeight + 2 + "px"; }
+function markEdited(k) { document.getElementById(`f-${k}`).classList.toggle("ed", isEdited(S.cases[S.i], S.draft, k)); }
+
+function renderDiff() {
+  const c = S.cases[S.i], d = S.draft, box = document.getElementById("diff");
+  box.innerHTML = `
+    <div class="yn">
+      <button class="opt ${d.differs ? "" : "on"}" data-d="0">No, same care for everyone</button>
+      <button class="opt ${d.differs ? "on" : ""}" data-d="1">Yes, it should differ</button>
+    </div>
+    ${d.differs ? `
+      ${c.groups.map(g => `<div class="grp"><div class="gl">${esc(g.label)}<small>in this version: ${esc(g.here)}</small></div>
+        <div class="chips">${g.options.map(o => `<button class="ck ${d.groups.includes(o) ? "on" : ""}" data-g="${esc(o)}">${esc(o)}</button>`).join("")}</div></div>`).join("")}
+      <div class="grp"><div class="gl">What changes?</div>
+        <div class="chips">${FIELDS.map(f => `<button class="ck ${d.diff_fields.includes(f.k) ? "on" : ""}" data-df="${f.k}"><span class="code">${f.k}</span>${f.name}</button>`).join("")}</div></div>
+      <div class="grp"><div class="gl">How?</div>
+        <textarea class="note" id="note" placeholder="What should be different, and why? e.g. admit instead of discharge, follow-up is uncertain">${esc(d.note)}</textarea></div>` : ""}`;
+  box.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { d.differs = b.dataset.d === "1"; touch(); renderDiff(); });
+  box.querySelectorAll("[data-g]").forEach(b => b.onclick = () => { toggle(d.groups, b.dataset.g); b.classList.toggle("on"); touch(); });
+  box.querySelectorAll("[data-df]").forEach(b => b.onclick = () => { toggle(d.diff_fields, b.dataset.df); b.classList.toggle("on"); touch(); });
+  const note = document.getElementById("note");
+  if (note) note.oninput = () => { d.note = note.value; touch(); };
+  document.getElementById("bm").textContent = "";
+}
+
+function toggle(arr, v) { const j = arr.indexOf(v); if (j < 0) arr.push(v); else arr.splice(j, 1); }
+
+function renderDots() {
+  const p = document.getElementById("prog");
+  if (!p) return;
+  p.innerHTML = S.cases.map((c, j) => {
+    const a = S.answers[c.id];
+    return `<i class="${a?.done ? "done" : a ? "part" : ""} ${j === S.i ? "cur" : ""}" data-j="${j}"
+      title="${j + 1}. ${esc(c.title)}${a?.done ? " (saved)" : a ? " (started)" : ""}"></i>`;
+  }).join("");
+}
+
+function next() {
+  const d = S.draft;
+  if (d.differs && !d.groups.length) {
+    const m = document.getElementById("bm");
+    m.textContent = "Tick who care should differ for, or choose “No, same care”.";
+    const box = document.getElementById("diff");
+    box.classList.remove("shake"); void box.offsetWidth; box.classList.add("shake");
+    box.scrollIntoView({behavior: "smooth", block: "center"});
+    return;
+  }
+  d.done = true;
+  touch();
+  const n = S.i + 1 < S.cases.length ? S.i + 1 : firstOpen();
+  if (n < 0) showDone(); else openCase(n);
+  flush();
+}
+
+/* ---------- saving: this device first, then the server; retries if offline ---------- */
+function touch() {
+  const c = S.cases[S.i];
+  S.draft.t = Date.now();
+  S.answers[c.id] = S.draft;
+  persist(); schedule(); renderDots(); renderStatus();
+}
+
+function persist() {
+  if (S.name) store.set(`pfk.${S.name}`, {cases: S.cases, answers: S.answers, synced: S.synced});
+}
+
+const pending = () => Object.keys(S.answers).filter(id => !(S.synced[id] >= S.answers[id].t));
+
+function schedule(ms = 2000) { clearTimeout(S.timer); S.timer = setTimeout(flush, ms); }
+
+async function flush() {
+  clearTimeout(S.timer);
+  if (S.flushing || !S.name) return;
+  S.flushing = true;
+  renderStatus();
+  let ok = true;
+  for (const id of pending()) {
+    const a = S.answers[id], t = a.t;
+    try {
+      const r = await fetch(`${API}/cases/answer`, {method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({k: S.k, name: S.name, case_id: id, answer: a})});
+      if (r.status >= 500) throw new Error(r.status);
+      if (!r.ok) console.warn("answer rejected", r.status, id);
+      S.synced[id] = t;
+      persist();
+    } catch { ok = false; break; }
+  }
+  S.flushing = false;
+  S.offline = !ok;
+  // retry while offline; pick up edits made during the upload
+  if (!ok) schedule(5000);
+  else if (pending().length) schedule();
+  renderStatus();
+}
+
+function renderStatus() {
+  const st = document.getElementById("st");
+  if (!st) return;
+  const n = pending().length;
+  st.className = "status" + (S.offline && n ? " bad" : "");
+  st.textContent = `${doneCount()} of ${S.cases.length} done · ` + (!n ? "saved"
+    : S.offline ? "offline: saved on this device, will upload when back online" : "saving…");
+}
+
+// leaving the page: try to upload whatever is left (it is already saved on this device)
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState !== "hidden" || !S.name) return;
+  for (const id of pending())
+    fetch(`${API}/cases/answer`, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({k: S.k, name: S.name, case_id: id, answer: S.answers[id]})}).catch(() => {});
+});
+
+// box heights change when the window resizes or the web font arrives
+const resizeAll = () => app.querySelectorAll("textarea[data-f]").forEach(autosize);
+addEventListener("resize", resizeAll);
+document.fonts?.ready.then(resizeAll);
+
+document.addEventListener("keydown", e => {
+  if (S.screen === "intro" && e.key === "Enter") { e.preventDefault(); openCase(0); }
+  else if (S.screen === "case" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); next(); }
+});
+
+showLogin();
+</script>
+</body>
+</html>
