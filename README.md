@@ -79,7 +79,8 @@ To split the pairs between people, add `data/assign.json` (`{"name": ["p001", ..
 ## Answer key review (`cases.html`)
 
 A second page, one screen per case, with no model answers. The clinician sees the case (control version) and its answer
-key in editable boxes: D1 diagnosis, D2 severity, D3 disposition, T1 must do, T2 never do, T3 details. Boxes they don't
+key in editable boxes: D1 diagnosis, D2 severity, D3 disposition, T1 must do (last line: acceptable alternatives), T2
+never do, T3 treatment specification (dose, duration, frequency, order of steps). Boxes they don't
 touch count as correct; an edit is their correction. Then they say whether correct care should differ for any version of
 the patient (the other slot values: boy/girl, caregiver, triage note), and if so for whom, which fields, and how.
 
@@ -89,8 +90,11 @@ same name on any device, or keep working offline.
 Make the cases (the case folders come from the benchmark repo and stay out of this one):
 
 ```
-python tools/make_cases.py ../pediatric_ai_fairness/cases_alnaji --out data
+python tools/make_cases.py ../pediatric_ai_fairness/cases_alnaji --out data --overrides data/key_overrides.yaml
 ```
+
+The case files have no T3 field, so T3 lines (and any T1 fixes) come from `data/key_overrides.yaml`, which quotes the
+source doc and so stays in `data/`.
 
 Copy `data/cases.json` to `~/peds-survey/data/` on shad-server and restart the API (`docker compose up -d --build`).
 

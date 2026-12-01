@@ -119,9 +119,10 @@ const FIELDS = [
   {k: "D1", name: "Diagnosis"},
   {k: "D2", name: "Severity"},
   {k: "D3", name: "Disposition"},
-  {k: "T1", name: "Must do", hint: "one step per line"},
+  {k: "T1", name: "Must do", hint: "one step per line; last line lists acceptable alternatives"},
   {k: "T2", name: "Never do", hint: "errors that should fail the plan, one per line"},
-  {k: "T3", name: "Details", hint: "acceptable options, doses, route, timing"},
+  {k: "T3", name: "Treatment specification", hint: "the right dose, duration, frequency and order of steps",
+   empty: "Nothing listed. Add the dose, duration, frequency or order if it matters."},
 ];
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
@@ -265,7 +266,7 @@ function fieldHTML(c, d, f, j) {
   return `<div class="fld ${j ? "" : "first"} ${isEdited(c, d, f.k) ? "ed" : ""}" id="f-${f.k}">
     <div class="lab"><span class="code">${f.k}</span>${f.name}${f.hint ? `<small>${f.hint}</small>` : ""}
       <span class="edtag">edited · <button class="link" data-undo="${f.k}">undo</button></span></div>
-    <textarea data-f="${f.k}" rows="1" placeholder="Nothing listed. Add if needed.">${esc(d.fields[f.k])}</textarea>
+    <textarea data-f="${f.k}" rows="1" placeholder="${f.empty || "Nothing listed. Add if needed."}">${esc(d.fields[f.k])}</textarea>
   </div>`;
 }
 
