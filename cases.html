@@ -32,6 +32,10 @@ button:disabled{opacity:.4;cursor:default}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .msg{color:var(--err);font-size:13px;min-height:20px}
 .steps{margin:6px 0 20px;padding-left:20px} .steps li{margin:7px 0}
+.names{display:grid;gap:8px;margin:4px 0 16px}
+.names .name{text-align:left;font-size:16px;padding:12px 16px}
+.names .name.last{border-color:var(--primary)}
+.or{display:block;font-size:13.5px;color:var(--muted)}
 .list{margin:4px 0 18px;padding:0;list-style:none}
 .list li{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
 .list li button{text-align:left}
@@ -173,16 +177,34 @@ function startScope(s) {
 function showLogin(msg = "") {
   leaveCase();
   S.screen = "login";
+  const last = store.get("pfs.name") || "";
   app.innerHTML = `<div class="center"><div class="card panel">
     <div class="mono">Pediatric ED · answer key review</div>
-    <h1>Enter your name to start</h1>
-    <p>No password. Use the same name each time and you'll pick up where you left off, on this device or another.</p>
-    <form id="lf"><input id="nm" autocomplete="username" placeholder="e.g. alnaji" value="${esc(store.get("pfs.name") || "")}">
+    <h1>Who are you?</h1>
+    <p>No password. Pick the same name each time and you'll pick up where you left off, on this device or another.</p>
+    <div id="who"></div>
+    <form id="lf"><label class="or" for="nm" id="orl">Type your name:</label>
+    <input id="nm" autocomplete="username" placeholder="e.g. test">
     <div class="row"><button class="btn">Continue ↵</button><span class="msg" id="lm">${esc(msg)}</span></div></form>
   </div></div>`;
   const nm = document.getElementById("nm");
-  nm.focus(); nm.select();
   document.getElementById("lf").onsubmit = e => { e.preventDefault(); login(nm.value); };
+  // reviewer name buttons come from the server so the names stay out of this public page
+  const draw = () => {
+    const box = document.getElementById("who");
+    if (!box) return;
+    const names = S.reviewers || [];
+    const mine = names.some(n => n.toLowerCase() === last);
+    nm.value = mine ? "" : last;
+    if (!names.length) { nm.focus(); return; }
+    box.innerHTML = `<div class="names">${names.map(n => `<button class="btn ghost name ${n.toLowerCase() === last ? "last" : ""}"
+      data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>`;
+    document.getElementById("orl").textContent = "Someone else, or just testing? Type a name:";
+    box.querySelectorAll("[data-name]").forEach(b => b.onclick = () => login(b.dataset.name));
+  };
+  if (S.reviewers) draw();
+  else fetch(`${API}/cases/reviewers?k=${encodeURIComponent(S.k)}`).then(r => r.ok ? r.json() : {names: []})
+    .then(d => { S.reviewers = d.names || []; draw(); }).catch(() => draw());
 }
 
 async function login(raw) {
@@ -204,7 +226,7 @@ async function login(raw) {
     d = {name, cases: local.cases, answers: {}};
     S.offline = true;
   }
-  if (!d.cases?.length) { lm.textContent = "No cases are loaded on the server yet."; return; }
+  if (!d.cases?.length) { lm.textContent = d.message || "No cases are loaded on the server yet."; return; }
   S.name = d.name; S.cases = d.cases; S.answers = {}; S.synced = S.offline ? (local.synced || {}) : {};
   const ids = new Set(S.cases.map(c => c.id));
   for (const [id, a] of Object.entries(d.answers || {})) if (ids.has(id)) { S.answers[id] = a; S.synced[id] = a.t; }

@@ -101,6 +101,11 @@ quotes the source docs and so stays in `data/`.
 
 Copy `data/cases.json` to `~/peds-survey/data/` on shad-server and restart the API (`docker compose up -d --build`).
 
+Reviewers: `data/reviewers.json` lists the named reviewers (sign-in buttons; served by the API so the names stay out of
+this repo), with `per_case` (reviewers per case) and optional `skip_sets` per person (e.g. someone who wrote a set). Each
+set's cases are split among the reviewers allowed on it, evenly, with a fixed `seed` so the split never changes on a
+restart. Anyone who types a name instead (e.g. `test`) sees every case. `/cases/progress` shows who has which cases.
+
 Link: `https://sh-islam.github.io/pediatric-fairness-survey/cases.html?k=<SURVEY_CODE>`
 
 ```

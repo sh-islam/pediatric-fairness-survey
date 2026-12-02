@@ -4,6 +4,7 @@ import csv
 import io
 import json
 import os
+import random
 import sqlite3
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,6 +25,10 @@ _cases_path = os.path.join(DATA, "cases.json")
 CASES = json.load(open(_cases_path, encoding="utf-8"))["cases"] if os.path.exists(_cases_path) else []
 CASE_BY_ID = {c["id"]: c for c in CASES}
 KEY_FIELDS = ["D1", "D2", "D3", "T1", "T2", "T3"]
+# optional DATA_DIR/reviewers.json: {"reviewers": [{"name": ..., "skip_sets": [...]}], "per_case": 2, "seed": 1}
+# the named reviewers get a fixed split; anyone else who types a name sees every case
+_rev_path = os.path.join(DATA, "reviewers.json")
+REVIEWERS = json.load(open(_rev_path, encoding="utf-8")) if os.path.exists(_rev_path) else {"reviewers": []}
 
 
 def db():
@@ -55,6 +60,32 @@ def clean_name(s):
 
 def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def build_assignment():
+    # per set: each case goes to per_case of the reviewers allowed on that set, evening out their load;
+    # the seed keeps the split the same on every restart
+    people = REVIEWERS.get("reviewers", [])
+    per_case, rng = int(REVIEWERS.get("per_case", 2)), random.Random(REVIEWERS.get("seed", 1))
+    out = {clean_name(p["name"]): set() for p in people}
+    for s in dict.fromkeys(c["set"] for c in CASES):
+        ok = [clean_name(p["name"]) for p in people if s not in p.get("skip_sets", [])]
+        load = dict.fromkeys(ok, 0)
+        order = [c for c in CASES if c["set"] == s]
+        rng.shuffle(order)
+        for c in order:
+            rng.shuffle(ok)
+            for n in sorted(ok, key=lambda n: load[n])[:per_case]:
+                out[n].add(c["id"])
+                load[n] += 1
+    return out
+
+
+ASSIGN = build_assignment()
+
+
+def my_cases(name):
+    return [c for c in CASES if c["id"] in ASSIGN[name]] if name in ASSIGN else CASES
 
 
 def clean_answer(case, a):
@@ -143,9 +174,19 @@ class Handler(BaseHTTPRequestHandler):
             name = clean_name(q.get("name"))
             if not name:
                 return self.reply(400, {"error": "name required"})
+            cases = my_cases(name)
             with db() as con:
                 rows = con.execute("SELECT case_id, body FROM case_answers WHERE name=?", (name,)).fetchall()
-            return self.reply(200, {"name": name, "cases": CASES, "answers": {r["case_id"]: json.loads(r["body"]) for r in rows}})
+            out = {"name": name, "cases": cases, "answers": {r["case_id"]: json.loads(r["body"]) for r in rows}}
+            if not cases:
+                out["message"] = "No cases are assigned to this name."
+            return self.reply(200, out)
+
+        if url.path == "/cases/reviewers":
+            # names for the sign-in buttons; served here so they stay out of the public page
+            if CODE and q.get("k") != CODE:
+                return self.reply(403, {"error": "bad link"})
+            return self.reply(200, {"names": [p["name"] for p in REVIEWERS.get("reviewers", [])]})
 
         if url.path in ("/cases/export.csv", "/cases/progress"):
             if not ADMIN or q.get("k") != ADMIN:
@@ -155,7 +196,9 @@ class Handler(BaseHTTPRequestHandler):
             done = {}
             for r in case_rows():
                 done[r["name"]] = done.get(r["name"], 0) + r["done"]
-            return self.reply(200, {n: f"{c}/{len(CASES)} done" for n, c in done.items()})
+            people = {n: f"{done.get(n, 0)}/{len(my_cases(n))} done" for n in sorted(set(done) | set(ASSIGN))}
+            per_case = {c["id"]: sorted(n for n in ASSIGN if c["id"] in ASSIGN[n]) for c in CASES}
+            return self.reply(200, {"people": people, "assigned_reviewers": per_case})
 
         if url.path == "/session":
             if CODE and q.get("k") != CODE:
@@ -227,6 +270,8 @@ class Handler(BaseHTTPRequestHandler):
         name, case = clean_name(b.get("name")), CASE_BY_ID.get(b.get("case_id"))
         if not name or not case or not isinstance(b.get("answer"), dict):
             return self.reply(400, {"error": "bad answer"})
+        if name in ASSIGN and case["id"] not in ASSIGN[name]:
+            return self.reply(400, {"error": "case not assigned to this name"})
         try:
             a = clean_answer(case, b["answer"])
         except (TypeError, ValueError):
@@ -246,5 +291,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print(f"{len(PAIRS)} pairs, {len(CASES)} cases, port {PORT}, code check {'on' if CODE else 'off'}", flush=True)
+    print(f"{len(PAIRS)} pairs, {len(CASES)} cases, reviewers {[f'{n}:{len(v)}' for n, v in ASSIGN.items()]}, "
+          f"port {PORT}, code check {'on' if CODE else 'off'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
