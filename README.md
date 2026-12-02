@@ -91,7 +91,7 @@ Make the cases (the case folders come from the benchmark repo and stay out of th
 
 ```
 python tools/make_cases.py ../pediatric_ai_fairness/cases_alnaji ../pediatric_ai_fairness/cases_cps_trekk_new \
-  --set-names "Set A: Alnaji cases" "Set B: CPS/TREKK synthetic cases" \
+  --set-names "Set A: Cases made by Alnaji" "Set B: Cases made by us (CPS/TREKK)" \
   --slots ../pediatric_ai_fairness/slots/slots.yaml --overrides data/key_overrides.yaml --out data
 ```
 

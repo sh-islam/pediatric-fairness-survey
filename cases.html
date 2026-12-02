@@ -150,7 +150,6 @@ const doneCount = () => S.cases.filter(c => S.answers[c.id]?.done).length;
 const sets = () => [...new Set(S.cases.map(c => c.set))];
 const inSet = s => S.cases.filter(c => c.set === s);
 const caseNo = c => inSet(c.set).indexOf(c) + 1;
-const short = s => s.replace(/\s+(synthetic\s+)?cases$/i, "");
 const doneIn = s => inSet(s).filter(c => S.answers[c.id]?.done).length;
 const firstOpen = () => S.cases.findIndex(c => !S.answers[c.id]?.done);
 // scope = "all" or one set's name; "Save & next" stays inside it, and it is remembered per name
@@ -235,7 +234,7 @@ function startsHTML(list) {
     const note = all ? `${sets().map(x => x.split(":")[0]).join(" then ")} · ${n} cases`
       : `${n} cases${j > 0 ? ` · skips ${sets().slice(0, j).map(x => x.split(":")[0]).join(", ")}` : ""}`;
     return `<button class="btn ${all ? "" : "ghost"}" ${all ? 'id="go"' : ""} data-scope="${esc(s)}">
-      <span>Start ${all ? "all cases" : esc(short(s))}</span><small>${note}</small></button>`;
+      <span>Start ${all ? "all cases" : esc(s)}</span><small>${note}</small></button>`;
   }).join("")}</div>`;
 }
 
@@ -265,7 +264,7 @@ function showDone() {
   const left = sets().filter(s => doneIn(s) < inSet(s).length);
   app.innerHTML = `<div class="center"><div class="card panel">
     <div class="mono">${esc(S.name)} · ${doneCount()} / ${S.cases.length}</div>
-    <h1>${left.length ? `${esc(short(S.scope === "all" ? sets()[0] : S.scope))} done. Thank you!` : "All done. Thank you!"}</h1>
+    <h1>${left.length ? `Finished ${esc(S.scope === "all" ? sets()[0] : S.scope)}. Thank you!` : "All done. Thank you!"}</h1>
     <p>You changed ${edits} part${edits === 1 ? "" : "s"} of the answer keys and said care should differ in ${diffs} case${diffs === 1 ? "" : "s"}. You can open any case and change it; it saves the same way.</p>
     ${left.length ? startsHTML(left) : ""}
     <ul class="list">${S.cases.map((c, j) => {
@@ -329,7 +328,7 @@ function renderCase() {
   <div class="top"><div class="wrap">
     <span class="brand">Answer key review</span>
     <nav class="sets">${sets().map(s => `<button class="setlink ${s === c.set ? "on" : ""}" data-scope="${esc(s)}"
-      title="Go to ${esc(s)}">${esc(short(s))}<span>${doneIn(s)}/${inSet(s).length}</span></button>`).join("")}</nav>
+      title="Go to ${esc(s)}">${esc(s)}<span>${doneIn(s)}/${inSet(s).length}</span></button>`).join("")}</nav>
     <span class="where">Case <b>${caseNo(c)}</b> of ${inSet(c.set).length} · <b>${esc(c.title)}</b></span>
     <div class="prog" id="prog"></div>
     <span class="me">${esc(S.name)} · <button class="link" id="hw">how this works</button> · <button class="link" id="sw">switch</button></span>
