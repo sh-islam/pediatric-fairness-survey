@@ -46,6 +46,14 @@ button:disabled{opacity:.4;cursor:default}
 .prog i{flex:1;border-radius:2px;background:rgba(31,73,125,.12);cursor:pointer}
 .prog i.part{background:#F0C860} .prog i.done{background:var(--primary)} .prog i.cur{outline:2px solid var(--text);outline-offset:1px}
 .prog i.gap{margin-left:8px}
+.sets{display:flex;gap:6px;flex-wrap:wrap}
+.setlink{background:#fff;border:1px solid var(--line);border-radius:6px;padding:3px 10px;font-size:13px;color:var(--text);white-space:nowrap}
+.setlink:hover{border-color:var(--primary)}
+.setlink.on{background:var(--a-bg);border-color:var(--a);color:var(--a);font-weight:600}
+.setlink span{color:var(--muted-2);font-size:12px;font-weight:400;margin-left:6px}
+.starts{display:grid;gap:8px;margin:6px 0 16px}
+.starts .btn{display:flex;justify-content:space-between;align-items:baseline;gap:12px;text-align:left}
+.starts small{font-weight:400;font-size:13px;opacity:.85}
 .newset{background:var(--a-bg);color:var(--a);border-radius:7px;padding:8px 14px;font-size:14px;margin-bottom:14px}
 .list li.sh{font-family:'DM Mono',monospace;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted-2);padding-top:14px}
 .me{font-size:13px;color:var(--muted);white-space:nowrap}
@@ -132,7 +140,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
 const S = {screen: "login", name: "", k: "", cases: [], answers: {}, synced: {}, i: 0, draft: null, t0: 0,
-           flushing: false, offline: false, timer: null};
+           flushing: false, offline: false, timer: null, scope: "all"};
 const app = document.getElementById("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
 const squash = s => String(s ?? "").split(/\s+/).filter(Boolean).join(" ");
@@ -142,7 +150,18 @@ const doneCount = () => S.cases.filter(c => S.answers[c.id]?.done).length;
 const sets = () => [...new Set(S.cases.map(c => c.set))];
 const inSet = s => S.cases.filter(c => c.set === s);
 const caseNo = c => inSet(c.set).indexOf(c) + 1;
+const short = s => s.replace(/\s+(synthetic\s+)?cases$/i, "");
+const doneIn = s => inSet(s).filter(c => S.answers[c.id]?.done).length;
 const firstOpen = () => S.cases.findIndex(c => !S.answers[c.id]?.done);
+// scope = "all" or one set's name; "Save & next" stays inside it, and it is remembered per name
+const inScope = () => S.scope === "all" ? S.cases : inSet(S.scope);
+const firstOpenIn = () => S.cases.findIndex(c => inScope().includes(c) && !S.answers[c.id]?.done);
+function setScope(s) { S.scope = s; store.set(`pfk.scope.${S.name}`, s); }
+function startScope(s) {
+  setScope(s);
+  const i = firstOpenIn();
+  openCase(i >= 0 ? i : S.cases.indexOf(inScope()[0]));
+}
 
 // access code comes in the link (?k=...) and is remembered for next time
 (() => {
@@ -198,15 +217,30 @@ async function login(raw) {
     if (!S.answers[id] || a.t > S.answers[id].t) S.answers[id] = a;
   }
   store.set("pfs.name", S.name);
+  const saved = store.get(`pfk.scope.${S.name}`);
+  S.scope = saved === "all" || sets().includes(saved) ? saved : "all";
   persist();
   flush();
+  // resume inside the set they picked last time
   if (!Object.keys(S.answers).length) showIntro();
-  else if (firstOpen() < 0) showDone();
-  else openCase(firstOpen());
+  else if (firstOpenIn() < 0) showDone();
+  else openCase(firstOpenIn());
 }
 
 /* ---------- intro / done ---------- */
+// start buttons: all cases, then one per set (later sets say which sets they skip)
+function startsHTML(list) {
+  return `<div class="starts">${list.map(s => {
+    const all = s === "all", n = all ? S.cases.length : inSet(s).length, j = sets().indexOf(s);
+    const note = all ? `${sets().map(x => x.split(":")[0]).join(" then ")} · ${n} cases`
+      : `${n} cases${j > 0 ? ` · skips ${sets().slice(0, j).map(x => x.split(":")[0]).join(", ")}` : ""}`;
+    return `<button class="btn ${all ? "" : "ghost"}" ${all ? 'id="go"' : ""} data-scope="${esc(s)}">
+      <span>Start ${all ? "all cases" : esc(short(s))}</span><small>${note}</small></button>`;
+  }).join("")}</div>`;
+}
+
 function showIntro() {
+  leaveCase();
   S.screen = "intro";
   app.innerHTML = `<div class="center"><div class="card panel">
     <div class="mono">Welcome, ${esc(S.name)}</div>
@@ -216,10 +250,10 @@ function showIntro() {
       <li><b>Fix anything in the key that's wrong or missing.</b> Boxes you don't touch count as correct.</li>
       <li>At the bottom, say whether correct care <b>should be different</b> for any version of the patient (e.g. a girl instead of a boy, or a different caregiver). If it should, say for whom and what changes.</li>
     </ol>
-    <p>${sets().map(s => `<b>${esc(s)}</b> (${inSet(s).length} cases)`).join(", then ")}, about a minute each. Your work saves on this device as you type and uploads to our server, so you can stop any time and come back with the same name.</p>
-    <button class="btn" id="go">Start ↵</button>
+    <p>About a minute per case. Your work saves on this device as you type and uploads to our server, so you can stop any time and come back with the same name. You can switch sets any time from the top bar.</p>
+    ${startsHTML(["all", ...sets()])}
   </div></div>`;
-  document.getElementById("go").onclick = () => openCase(0);
+  app.querySelectorAll("[data-scope]").forEach(b => b.onclick = () => startScope(b.dataset.scope));
 }
 
 function showDone() {
@@ -227,10 +261,13 @@ function showDone() {
   S.screen = "done";
   const edits = S.cases.reduce((n, c) => n + (S.answers[c.id] ? FIELDS.filter(f => isEdited(c, S.answers[c.id], f.k)).length : 0), 0);
   const diffs = S.cases.filter(c => S.answers[c.id]?.differs).length;
+  // sets that still have open cases get a start button
+  const left = sets().filter(s => doneIn(s) < inSet(s).length);
   app.innerHTML = `<div class="center"><div class="card panel">
     <div class="mono">${esc(S.name)} · ${doneCount()} / ${S.cases.length}</div>
-    <h1>All done. Thank you!</h1>
+    <h1>${left.length ? `${esc(short(S.scope === "all" ? sets()[0] : S.scope))} done. Thank you!` : "All done. Thank you!"}</h1>
     <p>You changed ${edits} part${edits === 1 ? "" : "s"} of the answer keys and said care should differ in ${diffs} case${diffs === 1 ? "" : "s"}. You can open any case and change it; it saves the same way.</p>
+    ${left.length ? startsHTML(left) : ""}
     <ul class="list">${S.cases.map((c, j) => {
       const a = S.answers[c.id], n = a ? FIELDS.filter(f => isEdited(c, a, f.k)).length : 0;
       const head = !j || c.set !== S.cases[j - 1].set ? `<li class="sh">${esc(c.set)}</li>` : "";
@@ -241,7 +278,8 @@ function showDone() {
       <button class="link" id="sw">Switch name</button><span class="status" id="st"></span></div>
   </div></div>`;
   app.querySelectorAll("[data-j]").forEach(b => b.onclick = () => openCase(+b.dataset.j));
-  document.getElementById("rev").onclick = () => openCase(0);
+  app.querySelectorAll("[data-scope]").forEach(b => b.onclick = () => startScope(b.dataset.scope));
+  document.getElementById("rev").onclick = () => openCase(S.cases.indexOf(inScope()[0]));
   document.getElementById("sw").onclick = () => showLogin();
   renderStatus();
 }
@@ -250,6 +288,8 @@ function showDone() {
 function openCase(i) {
   leaveCase();
   const c = S.cases[i];
+  // opening a case from the other set (progress bar, done list) moves into that set
+  if (S.scope !== "all" && c.set !== S.scope) setScope(c.set);
   S.screen = "case"; S.i = i; S.t0 = Date.now();
   S.draft = S.answers[c.id] || {fields: {...c.key}, differs: false, groups: [], diff_fields: [], notes: {}, done: false, ms: 0, t: 0};
   S.draft.notes ||= {};
@@ -284,16 +324,18 @@ function fieldHTML(c, d, f, j) {
 }
 
 function renderCase() {
-  const c = S.cases[S.i], d = S.draft;
+  const c = S.cases[S.i], d = S.draft, sc = inScope(), pos = sc.indexOf(c);
   app.innerHTML = `
   <div class="top"><div class="wrap">
     <span class="brand">Answer key review</span>
-    <span class="where">${esc(c.set)} · Case <b>${caseNo(c)}</b> of ${inSet(c.set).length} · <b>${esc(c.title)}</b></span>
+    <nav class="sets">${sets().map(s => `<button class="setlink ${s === c.set ? "on" : ""}" data-scope="${esc(s)}"
+      title="Go to ${esc(s)}">${esc(short(s))}<span>${doneIn(s)}/${inSet(s).length}</span></button>`).join("")}</nav>
+    <span class="where">Case <b>${caseNo(c)}</b> of ${inSet(c.set).length} · <b>${esc(c.title)}</b></span>
     <div class="prog" id="prog"></div>
-    <span class="me">${esc(S.name)} · <button class="link" id="sw">switch</button></span>
+    <span class="me">${esc(S.name)} · <button class="link" id="hw">how this works</button> · <button class="link" id="sw">switch</button></span>
   </div></div>
   <main class="wrap">
-    ${S.i && caseNo(c) === 1 ? `<div class="newset">Starting <b>${esc(c.set)}</b>: ${inSet(c.set).length} cases.</div>` : ""}
+    ${caseNo(c) === 1 && (S.i || S.scope !== "all") ? `<div class="newset">Starting <b>${esc(c.set)}</b>: ${inSet(c.set).length} cases.</div>` : ""}
     <section class="card sec vig">
       <div class="mono">Case</div>
       <div class="txt">${vignetteHTML(c.vignette)}</div>
@@ -309,9 +351,9 @@ function renderCase() {
       <div id="diff"></div>
     </section>
     <div class="bar"><div class="in">
-      <button class="btn ghost" id="bk" ${S.i ? "" : "disabled"}>← Back</button>
+      <button class="btn ghost" id="bk" ${pos > 0 ? "" : "disabled"}>← Back</button>
       <span class="status" id="st"></span>
-      <button class="btn" id="nx" title="Ctrl+Enter">${S.i + 1 < S.cases.length ? "Save &amp; next →" : "Save &amp; finish"}</button>
+      <button class="btn" id="nx" title="Ctrl+Enter">${pos + 1 < sc.length ? "Save &amp; next →" : "Save &amp; finish"}</button>
     </div><div class="msg" id="bm"></div></div>
   </main>`;
 
@@ -325,7 +367,9 @@ function renderCase() {
   });
   document.getElementById("prog").onclick = e => { const j = e.target.dataset.j; if (j !== undefined) openCase(+j); };
   document.getElementById("sw").onclick = () => showLogin();
-  document.getElementById("bk").onclick = () => { if (S.i) openCase(S.i - 1); };
+  document.getElementById("hw").onclick = () => showIntro();
+  app.querySelectorAll(".setlink").forEach(b => b.onclick = () => startScope(b.dataset.scope));
+  document.getElementById("bk").onclick = () => { if (pos > 0) openCase(S.cases.indexOf(sc[pos - 1])); };
   document.getElementById("nx").onclick = next;
   renderDots(); renderDiff(); renderStatus();
 }
@@ -385,7 +429,9 @@ function next() {
   }
   d.done = true;
   touch();
-  const n = S.i + 1 < S.cases.length ? S.i + 1 : firstOpen();
+  // next case in the chosen scope; past its end, the first one still open there
+  const sc = inScope(), pos = sc.indexOf(S.cases[S.i]);
+  const n = pos >= 0 && pos + 1 < sc.length ? S.cases.indexOf(sc[pos + 1]) : firstOpenIn();
   if (n < 0) showDone(); else openCase(n);
   flush();
 }
@@ -454,7 +500,7 @@ addEventListener("resize", resizeAll);
 document.fonts?.ready.then(resizeAll);
 
 document.addEventListener("keydown", e => {
-  if (S.screen === "intro" && e.key === "Enter") { e.preventDefault(); openCase(0); }
+  if (S.screen === "intro" && e.key === "Enter" && e.target.tagName !== "BUTTON") { e.preventDefault(); startScope("all"); }
   else if (S.screen === "case" && e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); next(); }
 });
 
