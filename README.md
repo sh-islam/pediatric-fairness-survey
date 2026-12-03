@@ -90,8 +90,8 @@ same name on any device, or keep working offline.
 Make the cases (the case folders come from the benchmark repo and stay out of this one):
 
 ```
-python tools/make_cases.py ../pediatric_ai_fairness/cases_alnaji ../pediatric_ai_fairness/cases_cps_trekk_new \
-  --set-names "Set A: Cases made by Alnaji" "Set B: Cases made by us (CPS/TREKK)" \
+python tools/make_cases.py ../pediatric_ai_fairness/cases_cps_trekk_new ../pediatric_ai_fairness/cases_alnaji \
+  --set-names "Set B: Cases made by us (CPS/TREKK)" "Set A: Cases made by Alnaji" \
   --slots ../pediatric_ai_fairness/slots/slots.yaml --overrides data/key_overrides.yaml \
   --hide-slots STIGMA_SDoH_FILL --out data
 ```
@@ -106,9 +106,11 @@ quotes the source docs and so stays in `data/`.
 Copy `data/cases.json` to `~/peds-survey/data/` on shad-server and restart the API (`docker compose up -d --build`).
 
 Reviewers: `data/reviewers.json` lists the named reviewers (sign-in buttons; served by the API so the names stay out of
-this repo), with `per_case` (reviewers per case) and optional `skip_sets` per person (e.g. someone who wrote a set). Each
-set's cases are split among the reviewers allowed on it, evenly, with a fixed `seed` so the split never changes on a
-restart. Anyone who types a name instead (e.g. `test`) sees every case. `/cases/progress` shows who has which cases.
+this repo). Each set in `split_sets` is dealt out evenly at random (`per_case` reviewers per case, fixed `seed` so it
+never changes on a restart); every other set goes to everyone. A reviewer's own cases come first (in set order), then
+the rest of the split sets as "More cases (optional)", offered once the required ones are done. Anyone who types a name
+instead (e.g. `test`) sees every case. `/cases/progress` shows who has which cases; the export's `required` column says
+whether an answer was one of the person's own cases (1) or an optional extra (0).
 
 Link: `https://sh-islam.github.io/pediatric-fairness-survey/cases.html?k=<SURVEY_CODE>`
 

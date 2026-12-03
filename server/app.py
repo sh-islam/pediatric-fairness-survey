@@ -25,8 +25,9 @@ _cases_path = os.path.join(DATA, "cases.json")
 CASES = json.load(open(_cases_path, encoding="utf-8"))["cases"] if os.path.exists(_cases_path) else []
 CASE_BY_ID = {c["id"]: c for c in CASES}
 KEY_FIELDS = ["D1", "D2", "D3", "T1", "T2", "T3"]
-# optional DATA_DIR/reviewers.json: {"reviewers": [{"name": ..., "skip_sets": [...]}], "per_case": 2, "seed": 1}
-# the named reviewers get a fixed split; anyone else who types a name sees every case
+# optional DATA_DIR/reviewers.json: {"reviewers": [{"name": ...}], "split_sets": [...], "per_case": 1, "seed": 1}
+# named reviewers: every case of the other sets, plus their share of each split set; the rest of the split sets
+# come after as optional extras. Anyone else who types a name sees every case.
 _rev_path = os.path.join(DATA, "reviewers.json")
 REVIEWERS = json.load(open(_rev_path, encoding="utf-8")) if os.path.exists(_rev_path) else {"reviewers": []}
 
@@ -62,21 +63,29 @@ def now():
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
+OPTIONAL_SET = "More cases (optional)"
+
+
 def build_assignment():
-    # per set: each case goes to per_case of the reviewers allowed on that set, evening out their load;
-    # the seed keeps the split the same on every restart
-    people = REVIEWERS.get("reviewers", [])
-    per_case, rng = int(REVIEWERS.get("per_case", 2)), random.Random(REVIEWERS.get("seed", 1))
-    out = {clean_name(p["name"]): set() for p in people}
+    # a split set's cases are dealt out evenly at random (per_case reviewers each); other sets go to everyone.
+    # The seed keeps the split the same on every restart.
+    people = [clean_name(p["name"]) for p in REVIEWERS.get("reviewers", [])]
+    split, per_case = set(REVIEWERS.get("split_sets", [])), int(REVIEWERS.get("per_case", 1))
+    rng = random.Random(REVIEWERS.get("seed", 1))
+    out = {n: set() for n in people}
     for s in dict.fromkeys(c["set"] for c in CASES):
-        ok = [clean_name(p["name"]) for p in people if s not in p.get("skip_sets", [])]
-        load = dict.fromkeys(ok, 0)
-        order = [c for c in CASES if c["set"] == s]
-        rng.shuffle(order)
-        for c in order:
-            rng.shuffle(ok)
-            for n in sorted(ok, key=lambda n: load[n])[:per_case]:
-                out[n].add(c["id"])
+        ids = [c["id"] for c in CASES if c["set"] == s]
+        if s not in split:
+            for n in people:
+                out[n].update(ids)
+            continue
+        load = dict.fromkeys(people, 0)
+        rng.shuffle(ids)
+        for cid in ids:
+            order = people[:]
+            rng.shuffle(order)
+            for n in sorted(order, key=lambda n: load[n])[:per_case]:
+                out[n].add(cid)
                 load[n] += 1
     return out
 
@@ -84,8 +93,16 @@ def build_assignment():
 ASSIGN = build_assignment()
 
 
+def required(name, case_id):
+    return name not in ASSIGN or case_id in ASSIGN[name]
+
+
 def my_cases(name):
-    return [c for c in CASES if c["id"] in ASSIGN[name]] if name in ASSIGN else CASES
+    # a named reviewer's own cases first, then everyone else's as optional extras
+    if name not in ASSIGN:
+        return CASES
+    mine = [c for c in CASES if c["id"] in ASSIGN[name]]
+    return mine + [dict(c, set=OPTIONAL_SET, optional=True) for c in CASES if c["id"] not in ASSIGN[name]]
 
 
 def clean_answer(case, a):
@@ -115,7 +132,8 @@ def case_rows():
 
 def case_export():
     # one row per person and case; <field>_changed = the clinician edited the key
-    head = ["name", "case_id", "case_title", "done"]
+    # required = 1 for the person's own cases, 0 for optional extras they chose to do
+    head = ["name", "case_id", "case_title", "required", "done"]
     for k in KEY_FIELDS:
         head += [f"{k}_changed", k]
     head += ["differs", "groups", "diff_fields"] + [f"{k}_how" for k in KEY_FIELDS] + ["minutes", "first_at", "updated_at"]
@@ -126,7 +144,7 @@ def case_export():
         c, a = CASE_BY_ID.get(r["case_id"]), json.loads(r["body"])
         if not c:
             continue
-        row = [r["name"], r["case_id"], c["title"], int(a["done"])]
+        row = [r["name"], r["case_id"], c["title"], int(required(r["name"], r["case_id"])), int(a["done"])]
         for k in KEY_FIELDS:
             row += [int(squash(a["fields"][k]) != squash(c["key"][k])), a["fields"][k]]
         d = a["differs"]
@@ -196,7 +214,12 @@ class Handler(BaseHTTPRequestHandler):
             done = {}
             for r in case_rows():
                 done[r["name"]] = done.get(r["name"], 0) + r["done"]
-            people = {n: f"{done.get(n, 0)}/{len(my_cases(n))} done" for n in sorted(set(done) | set(ASSIGN))}
+            req_done = {}
+            for r in case_rows():
+                if r["done"] and required(r["name"], r["case_id"]):
+                    req_done[r["name"]] = req_done.get(r["name"], 0) + 1
+            people = {n: f"{req_done.get(n, 0)}/{len(ASSIGN.get(n, CASES))} required done, {done.get(n, 0)} done in all"
+                      for n in sorted(set(done) | set(ASSIGN))}
             per_case = {c["id"]: sorted(n for n in ASSIGN if c["id"] in ASSIGN[n]) for c in CASES}
             return self.reply(200, {"people": people, "assigned_reviewers": per_case})
 
@@ -270,8 +293,6 @@ class Handler(BaseHTTPRequestHandler):
         name, case = clean_name(b.get("name")), CASE_BY_ID.get(b.get("case_id"))
         if not name or not case or not isinstance(b.get("answer"), dict):
             return self.reply(400, {"error": "bad answer"})
-        if name in ASSIGN and case["id"] not in ASSIGN[name]:
-            return self.reply(400, {"error": "case not assigned to this name"})
         try:
             a = clean_answer(case, b["answer"])
         except (TypeError, ValueError):

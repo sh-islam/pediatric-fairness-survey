@@ -149,15 +149,20 @@ const app = document.getElementById("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
 const squash = s => String(s ?? "").split(/\s+/).filter(Boolean).join(" ");
 const isEdited = (c, d, k) => squash(d.fields[k]) !== squash(c.key[k]);
-const doneCount = () => S.cases.filter(c => S.answers[c.id]?.done).length;
-// cases come grouped in sets (Set A, Set B); numbering restarts in each set
+// cases come grouped in sets; numbering restarts in each set. Optional extras (marked by the server) come last
+// in their own group, which shows up once the required cases are done
+const req = () => S.cases.filter(c => !c.optional);
+const doneCount = () => req().filter(c => S.answers[c.id]?.done).length;
+const reqDone = () => req().every(c => S.answers[c.id]?.done);
 const sets = () => [...new Set(S.cases.map(c => c.set))];
+const reqSets = () => [...new Set(req().map(c => c.set))];
+const optSet = () => S.cases.find(c => c.optional)?.set;
+const shownSets = () => reqDone() || S.scope === optSet() ? sets() : reqSets();
 const inSet = s => S.cases.filter(c => c.set === s);
 const caseNo = c => inSet(c.set).indexOf(c) + 1;
 const doneIn = s => inSet(s).filter(c => S.answers[c.id]?.done).length;
-const firstOpen = () => S.cases.findIndex(c => !S.answers[c.id]?.done);
-// scope = "all" or one set's name; "Save & next" stays inside it, and it is remembered per name
-const inScope = () => S.scope === "all" ? S.cases : inSet(S.scope);
+// scope = "all" (the required cases) or one set's name; "Save & next" stays inside it, remembered per name
+const inScope = () => S.scope === "all" ? req() : inSet(S.scope);
 const firstOpenIn = () => S.cases.findIndex(c => inScope().includes(c) && !S.answers[c.id]?.done);
 function setScope(s) { S.scope = s; store.set(`pfk.scope.${S.name}`, s); }
 function startScope(s) {
@@ -252,11 +257,13 @@ async function login(raw) {
 // start buttons: all cases, then one per set (later sets say which sets they skip)
 function startsHTML(list) {
   return `<div class="starts">${list.map(s => {
-    const all = s === "all", n = all ? S.cases.length : inSet(s).length, j = sets().indexOf(s);
-    const note = all ? `${sets().map(x => x.split(":")[0]).join(" then ")} · ${n} cases`
-      : `${n} cases${j > 0 ? ` · skips ${sets().slice(0, j).map(x => x.split(":")[0]).join(", ")}` : ""}`;
-    return `<button class="btn ${all ? "" : "ghost"}" ${all ? 'id="go"' : ""} data-scope="${esc(s)}">
-      <span>Start ${all ? "all cases" : esc(s)}</span><small>${note}</small></button>`;
+    const all = s === "all", opt = s === optSet(), n = all ? req().length : inSet(s).length, j = reqSets().indexOf(s);
+    const note = all ? `${reqSets().map(x => x.split(":")[0]).join(" then ")} · ${n} cases`
+      : opt ? `${n} cases · do as many as you like`
+      : `${n} cases${j > 0 ? ` · skips ${reqSets().slice(0, j).map(x => x.split(":")[0]).join(", ")}` : ""}`;
+    const label = all ? "Start all cases" : opt ? `Want to do more? ${esc(s)}` : `Start ${esc(s)}`;
+    return `<button class="btn ${all || opt ? "" : "ghost"}" ${all ? 'id="go"' : ""} data-scope="${esc(s)}">
+      <span>${label}</span><small>${note}</small></button>`;
   }).join("")}</div>`;
 }
 
@@ -272,7 +279,7 @@ function showIntro() {
       <li>At the bottom, say whether correct care <b>should be different</b> for any version of the patient (e.g. a girl instead of a boy, or a different caregiver). If it should, say for whom and what changes.</li>
     </ol>
     <p>About a minute per case. Your work saves on this device as you type and uploads to our server, so you can stop any time and come back with the same name. You can switch sets any time from the top bar.</p>
-    ${startsHTML(["all", ...sets()])}
+    ${startsHTML(["all", ...reqSets(), ...(reqDone() && optSet() ? [optSet()] : [])])}
   </div></div>`;
   app.querySelectorAll("[data-scope]").forEach(b => b.onclick = () => startScope(b.dataset.scope));
 }
@@ -282,14 +289,22 @@ function showDone() {
   S.screen = "done";
   const edits = S.cases.reduce((n, c) => n + (S.answers[c.id] ? FIELDS.filter(f => isEdited(c, S.answers[c.id], f.k)).length : 0), 0);
   const diffs = S.cases.filter(c => S.answers[c.id]?.differs).length;
-  // sets that still have open cases get a start button
-  const left = sets().filter(s => doneIn(s) < inSet(s).length);
+  // required sets still open get a start button; once they are all done, the optional extras are offered
+  const left = reqSets().filter(s => doneIn(s) < inSet(s).length);
+  const opt = optSet(), optLeft = opt ? inSet(opt).length - doneIn(opt) : 0;
+  const h1 = left.length ? `Finished ${esc(S.scope === "all" ? reqSets()[0] : S.scope)}. Thank you!`
+    : optLeft ? "Thank you, you're done!" : "All done. Thank you!";
+  const more = !left.length && optLeft ? `<p><b>Want to do more?</b> The cases below are optional: do as many as you like and stop any time. Your progress is saved.</p>` : "";
+  const extra = opt ? doneIn(opt) : 0;
+  const shown = shownSets();
   app.innerHTML = `<div class="center"><div class="card panel">
-    <div class="mono">${esc(S.name)} · ${doneCount()} / ${S.cases.length}</div>
-    <h1>${left.length ? `Finished ${esc(S.scope === "all" ? sets()[0] : S.scope)}. Thank you!` : "All done. Thank you!"}</h1>
+    <div class="mono">${esc(S.name)} · ${doneCount()} / ${req().length}${extra ? ` · ${extra} extra` : ""}</div>
+    <h1>${h1}</h1>
     <p>You changed ${edits} part${edits === 1 ? "" : "s"} of the answer keys and said care should differ in ${diffs} case${diffs === 1 ? "" : "s"}. You can open any case and change it; it saves the same way.</p>
-    ${left.length ? startsHTML(left) : ""}
+    ${more}
+    ${left.length ? startsHTML(left) : optLeft ? startsHTML([opt]) : ""}
     <ul class="list">${S.cases.map((c, j) => {
+      if (!shown.includes(c.set)) return "";
       const a = S.answers[c.id], n = a ? FIELDS.filter(f => isEdited(c, a, f.k)).length : 0;
       const head = !j || c.set !== S.cases[j - 1].set ? `<li class="sh">${esc(c.set)}</li>` : "";
       return `${head}<li><button class="link" data-j="${j}">${caseNo(c)}. ${esc(c.title)}</button>
@@ -309,8 +324,8 @@ function showDone() {
 function openCase(i) {
   leaveCase();
   const c = S.cases[i];
-  // opening a case from the other set (progress bar, done list) moves into that set
-  if (S.scope !== "all" && c.set !== S.scope) setScope(c.set);
+  // opening a case from another set (progress bar, done list) moves into that set; extras are their own set
+  if (S.scope === "all" ? c.optional : c.set !== S.scope) setScope(c.set);
   S.screen = "case"; S.i = i; S.t0 = Date.now();
   S.draft = S.answers[c.id] || {fields: {...c.key}, differs: false, groups: [], diff_fields: [], notes: {}, done: false, ms: 0, t: 0};
   S.draft.notes ||= {};
@@ -349,7 +364,7 @@ function renderCase() {
   app.innerHTML = `
   <div class="top"><div class="wrap">
     <span class="brand">Answer key review</span>
-    <nav class="sets">${sets().map(s => `<button class="setlink ${s === c.set ? "on" : ""}" data-scope="${esc(s)}"
+    <nav class="sets">${shownSets().map(s => `<button class="setlink ${s === c.set ? "on" : ""}" data-scope="${esc(s)}"
       title="Go to ${esc(s)}">${esc(s)}<span>${doneIn(s)}/${inSet(s).length}</span></button>`).join("")}</nav>
     <span class="where">Case <b>${caseNo(c)}</b> of ${inSet(c.set).length} · <b>${esc(c.title)}</b></span>
     <div class="prog" id="prog"></div>
@@ -430,9 +445,13 @@ function toggle(arr, v) { const j = arr.indexOf(v); if (j < 0) arr.push(v); else
 function renderDots() {
   const p = document.getElementById("prog");
   if (!p) return;
+  const shown = shownSets();
+  let prev = null;
   p.innerHTML = S.cases.map((c, j) => {
+    if (!shown.includes(c.set)) return "";
     const a = S.answers[c.id];
-    const gap = j && c.set !== S.cases[j - 1].set ? "gap" : "";
+    const gap = prev && c.set !== prev ? "gap" : "";
+    prev = c.set;
     return `<i class="${a?.done ? "done" : a ? "part" : ""} ${j === S.i ? "cur" : ""} ${gap}" data-j="${j}"
       title="${esc(c.set)} · ${caseNo(c)}. ${esc(c.title)}${a?.done ? " (saved)" : a ? " (started)" : ""}"></i>`;
   }).join("");
@@ -503,7 +522,8 @@ function renderStatus() {
   if (!st) return;
   const n = pending().length;
   st.className = "status" + (S.offline && n ? " bad" : "");
-  st.textContent = `${doneCount()} of ${S.cases.length} done · ` + (!n ? "saved"
+  const extra = optSet() ? doneIn(optSet()) : 0;
+  st.textContent = `${doneCount()} of ${req().length} done${extra ? ` (+${extra} extra)` : ""} · ` + (!n ? "saved"
     : S.offline ? "offline: saved on this device, will upload when back online" : "saving…");
 }
 
