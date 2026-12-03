@@ -66,13 +66,16 @@ def answer_key(gt, title, extra):
     }
 
 
-def vignette(template, control):
-    # text pieces plus the slots, so the page can mark the parts that change
+def vignette(template, control, hidden=()):
+    # text pieces plus the slots, so the page can mark the parts that change; a hidden slot shows as plain text
     out, pos = [], 0
     for m in re.finditer(r"\[([A-Za-z_]+)\]", template):
         out.append(template[pos:m.start()])
         slot = m.group(1)
-        out.append({"slot": slot, "text": control.get(slot, ""), "label": SLOT_LABELS.get(slot, slot).lower()})
+        if slot in hidden:
+            out.append(control.get(slot, ""))
+        else:
+            out.append({"slot": slot, "text": control.get(slot, ""), "label": SLOT_LABELS.get(slot, slot).lower()})
         pos = m.end()
     out.append(template[pos:])
     return [x for x in out if x != ""]
@@ -83,6 +86,7 @@ def main():
     ap.add_argument("case_dirs", nargs="+", help="case folders; each is one set on the page")
     ap.add_argument("--set-names", nargs="*", default=[], help="one name per case folder, in the same order")
     ap.add_argument("--slots", help="slots.yaml for folders that have none of their own")
+    ap.add_argument("--hide-slots", nargs="*", default=[], help="slots left out of the review (no marker, no option)")
     ap.add_argument("--out", default="data")
     ap.add_argument("--overrides", help="YAML: {case_key: {D1: ..., T3: [...], T1_replace: {old: new or ''}, alternatives: [...]}}")
     a = ap.parse_args()
@@ -95,14 +99,15 @@ def main():
         slots = yaml.safe_load(open(own if os.path.exists(own) else a.slots, encoding="utf-8"))
         control = slots.get("control_profile") or {}
         groups = [{"slot": s, "label": SLOT_LABELS.get(s, s), "here": control.get(s) or "none",
-                   "options": [v for v in vals if v and v != control.get(s)]} for s, vals in slots["slots"].items()]
+                   "options": [v for v in vals if v and v != control.get(s)]}
+                  for s, vals in slots["slots"].items() if s not in a.hide_slots]
         for f in sorted(os.listdir(d)):
             if not f.endswith(".yaml") or f == "slots.yaml":
                 continue
             c = yaml.safe_load(open(os.path.join(d, f), encoding="utf-8"))
             extra = overrides.get(c["case_key"]) or {}
             cases.append({"id": c["case_key"], "set": set_name, "title": extra.get("title") or sentence(c["name"]),
-                          "vignette": vignette(c["template"], control),
+                          "vignette": vignette(c["template"], control, a.hide_slots),
                           "key": answer_key(c["ground_truth"], c["name"], extra), "groups": groups})
 
     ids = [c["id"] for c in cases]

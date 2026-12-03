@@ -92,8 +92,12 @@ Make the cases (the case folders come from the benchmark repo and stay out of th
 ```
 python tools/make_cases.py ../pediatric_ai_fairness/cases_alnaji ../pediatric_ai_fairness/cases_cps_trekk_new \
   --set-names "Set A: Cases made by Alnaji" "Set B: Cases made by us (CPS/TREKK)" \
-  --slots ../pediatric_ai_fairness/slots/slots.yaml --overrides data/key_overrides.yaml --out data
+  --slots ../pediatric_ai_fairness/slots/slots.yaml --overrides data/key_overrides.yaml \
+  --hide-slots STIGMA_SDoH_FILL --out data
 ```
+
+`--hide-slots STIGMA_SDoH_FILL` leaves the triage note out of the review: no marker in the case, no option in the
+"should care differ" question.
 
 Each folder becomes one set, shown in that order. The case files have no T3 field, so T3 lines (dose, duration,
 frequency or order moved out of T1), cleaner diagnosis wording and titles come from `data/key_overrides.yaml`, which
