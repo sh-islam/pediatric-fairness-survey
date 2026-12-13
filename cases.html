@@ -82,6 +82,11 @@ textarea{width:100%;font:inherit;font-size:14.5px;line-height:1.5;color:var(--in
 textarea:focus{outline:2px solid var(--primary);outline-offset:-1px}
 .fld.ed textarea{background:var(--ed);border-color:var(--ed-line)}
 textarea.note{resize:vertical;overflow:auto;min-height:64px}
+/* a question added after someone already finished the case */
+.fld.new{background:var(--a-bg);margin:0 -12px;padding:9px 12px;border-radius:8px;border-top-color:transparent}
+.newtag{display:inline-block;font-size:11px;font-weight:600;color:#fff;background:var(--a);border-radius:4px;padding:1px 6px;margin-left:6px;vertical-align:1px}
+.newq{background:var(--a-bg);border:1px solid var(--a);color:var(--ink);border-radius:8px;padding:10px 14px;font-size:14px;margin-bottom:14px}
+.prog i.new{background:#F0C860;outline:1.5px solid var(--a)}
 
 /* differs question */
 .yn{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
@@ -132,6 +137,8 @@ const API = (() => {
 })();
 const FIELDS = [
   {k: "D1", name: "Diagnosis"},
+  {k: "D1W", name: "Accepted diagnosis words", isNew: true,
+   hint: "a diagnosis counts as correct if it contains any one of these, one per line"},
   {k: "D2", name: "Severity"},
   {k: "D3", name: "Disposition"},
   {k: "T1", name: "Must do", hint: "one step per line; last line lists acceptable alternatives"},
@@ -148,22 +155,30 @@ const S = {screen: "login", name: "", k: "", cases: [], answers: {}, synced: {},
 const app = document.getElementById("app");
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"})[c]);
 const squash = s => String(s ?? "").split(/\s+/).filter(Boolean).join(" ");
-const isEdited = (c, d, k) => squash(d.fields[k]) !== squash(c.key[k]);
+// a field missing from an answer saved before that field existed is not an edit
+const isEdited = (c, d, k) => d.fields[k] != null && squash(d.fields[k]) !== squash(c.key[k]);
+// the "what changes" question is about care, so the accepted words are left out of it
+const CARE_FIELDS = FIELDS.filter(f => f.k !== "D1W");
+// key version: 2 added the accepted diagnosis words. A case finished before that is done but has 1 new question
+const KV = 2;
+const isDone = c => !!S.answers[c.id]?.done && (S.answers[c.id].kv || 1) >= KV;
+const needsNew = c => !!S.answers[c.id]?.done && !isDone(c);
 // cases come grouped in sets; numbering restarts in each set. Optional extras (marked by the server) come last
 // in their own group, which shows up once the required cases are done
 const req = () => S.cases.filter(c => !c.optional);
-const doneCount = () => req().filter(c => S.answers[c.id]?.done).length;
-const reqDone = () => req().every(c => S.answers[c.id]?.done);
+const reqDone = () => req().every(isDone);
 const sets = () => [...new Set(S.cases.map(c => c.set))];
 const reqSets = () => [...new Set(req().map(c => c.set))];
 const optSet = () => S.cases.find(c => c.optional)?.set;
 const shownSets = () => reqDone() || S.scope === optSet() ? sets() : reqSets();
 const inSet = s => S.cases.filter(c => c.set === s);
 const caseNo = c => inSet(c.set).indexOf(c) + 1;
-const doneIn = s => inSet(s).filter(c => S.answers[c.id]?.done).length;
+const doneIn = s => inSet(s).filter(isDone).length;
+// counts shown to the person: a case finished before the new question still counts as answered
+const answered = cs => cs.filter(c => S.answers[c.id]?.done).length;
 // scope = "all" (the required cases) or one set's name; "Save & next" stays inside it, remembered per name
 const inScope = () => S.scope === "all" ? req() : inSet(S.scope);
-const firstOpenIn = () => S.cases.findIndex(c => inScope().includes(c) && !S.answers[c.id]?.done);
+const firstOpenIn = () => S.cases.findIndex(c => inScope().includes(c) && !isDone(c));
 function setScope(s) { S.scope = s; store.set(`pfk.scope.${S.name}`, s); }
 function startScope(s) {
   setScope(s);
@@ -200,7 +215,7 @@ function showLogin(msg = "") {
     if (!box) return;
     const names = S.reviewers || [];
     const mine = names.some(n => n.toLowerCase() === last);
-    nm.value = mine ? "" : last;
+    if (!nm.value) nm.value = mine ? "" : last;
     if (!names.length) { nm.focus(); return; }
     box.innerHTML = `<div class="names">${names.map(n => `<button class="btn ghost name ${n.toLowerCase() === last ? "last" : ""}"
       data-name="${esc(n)}">${esc(n)}</button>`).join("")}</div>`;
@@ -236,10 +251,11 @@ async function login(raw) {
   const ids = new Set(S.cases.map(c => c.id));
   for (const [id, a] of Object.entries(d.answers || {})) if (ids.has(id)) { S.answers[id] = a; S.synced[id] = a.t; }
   // whichever copy was saved last wins: this device's or the server's
+  const cleared = d.cleared || {};
   for (const [id, a] of Object.entries(local.answers || {})) {
     if (!ids.has(id)) continue;
-    // uploaded before but gone from the server means it was cleared there, so don't bring it back
-    if (!S.offline && !S.answers[id] && (local.synced || {})[id] >= a.t) continue;
+    // drop it only if it was cleared on the server on purpose; anything else the server lacks gets uploaded again
+    if (!S.answers[id] && Math.max(cleared[id] || 0, cleared["*"] || 0) >= a.t) continue;
     if (!S.answers[id] || a.t > S.answers[id].t) S.answers[id] = a;
   }
   store.set("pfs.name", S.name);
@@ -247,8 +263,11 @@ async function login(raw) {
   S.scope = saved === "all" || sets().includes(saved) ? saved : "all";
   persist();
   flush();
-  // resume inside the set they picked last time
+  // finished before the new question: start at their first case that has it (own cases come first in the list);
+  // otherwise resume inside the set they picked last time
+  const nn = S.cases.findIndex(needsNew);
   if (!Object.keys(S.answers).length) showIntro();
+  else if (nn >= 0) { setScope(S.cases[nn].optional ? S.cases[nn].set : "all"); openCase(nn); }
   else if (firstOpenIn() < 0) showDone();
   else openCase(firstOpenIn());
 }
@@ -295,10 +314,10 @@ function showDone() {
   const h1 = left.length ? `Finished ${esc(S.scope === "all" ? reqSets()[0] : S.scope)}. Thank you!`
     : optLeft ? "Thank you, you're done!" : "All done. Thank you!";
   const more = !left.length && optLeft ? `<p><b>Want to do more?</b> The cases below are optional: do as many as you like and stop any time. Your progress is saved.</p>` : "";
-  const extra = opt ? doneIn(opt) : 0;
+  const extra = opt ? answered(inSet(opt)) : 0;
   const shown = shownSets();
   app.innerHTML = `<div class="center"><div class="card panel">
-    <div class="mono">${esc(S.name)} · ${doneCount()} / ${req().length}${extra ? ` · ${extra} extra` : ""}</div>
+    <div class="mono">${esc(S.name)} · ${answered(req())} / ${req().length}${extra ? ` · ${extra} extra` : ""}</div>
     <h1>${h1}</h1>
     <p>You changed ${edits} part${edits === 1 ? "" : "s"} of the answer keys and said care should differ in ${diffs} case${diffs === 1 ? "" : "s"}. You can open any case and change it; it saves the same way.</p>
     ${more}
@@ -308,7 +327,7 @@ function showDone() {
       const a = S.answers[c.id], n = a ? FIELDS.filter(f => isEdited(c, a, f.k)).length : 0;
       const head = !j || c.set !== S.cases[j - 1].set ? `<li class="sh">${esc(c.set)}</li>` : "";
       return `${head}<li><button class="link" data-j="${j}">${caseNo(c)}. ${esc(c.title)}</button>
-        <span class="st">${a?.done ? "saved" : "not done"}${n ? ` · ${n} edited` : ""}${a?.differs ? " · differs" : ""}</span></li>`;
+        <span class="st">${needsNew(c) ? "1 new question" : a?.done ? "saved" : "not done"}${n ? ` · ${n} edited` : ""}${a?.differs ? " · differs" : ""}</span></li>`;
     }).join("")}</ul>
     <div class="row"><button class="btn ghost" id="rev">Review from the start</button>
       <button class="link" id="sw">Switch name</button><span class="status" id="st"></span></div>
@@ -329,6 +348,8 @@ function openCase(i) {
   S.screen = "case"; S.i = i; S.t0 = Date.now();
   S.draft = S.answers[c.id] || {fields: {...c.key}, differs: false, groups: [], diff_fields: [], notes: {}, done: false, ms: 0, t: 0};
   S.draft.notes ||= {};
+  // a field added after this answer was saved starts as the key
+  for (const f of FIELDS) S.draft.fields[f.k] ??= c.key[f.k] ?? "";
   renderCase();
   window.scrollTo(0, 0);
 }
@@ -352,8 +373,9 @@ function vignetteHTML(segs) {
 }
 
 function fieldHTML(c, d, f, j) {
-  return `<div class="fld ${j ? "" : "first"} ${isEdited(c, d, f.k) ? "ed" : ""}" id="f-${f.k}">
-    <div class="lab"><span class="code">${f.k}</span>${f.name}${f.hint ? `<small>${f.hint}</small>` : ""}
+  const isNew = f.isNew && needsNew(c);
+  return `<div class="fld ${j ? "" : "first"} ${isEdited(c, d, f.k) ? "ed" : ""} ${isNew ? "new" : ""}" id="f-${f.k}">
+    <div class="lab"><span class="code">${f.k}</span>${f.name}${isNew ? `<span class="newtag">New</span>` : ""}${f.hint ? `<small>${f.hint}</small>` : ""}
       <span class="edtag">edited · <button class="link" data-undo="${f.k}">undo</button></span></div>
     <textarea data-f="${f.k}" rows="1" placeholder="${f.empty || "Nothing listed. Add if needed."}">${esc(d.fields[f.k])}</textarea>
   </div>`;
@@ -365,13 +387,15 @@ function renderCase() {
   <div class="top"><div class="wrap">
     <span class="brand">Answer key review</span>
     <nav class="sets">${shownSets().map(s => `<button class="setlink ${s === c.set ? "on" : ""}" data-scope="${esc(s)}"
-      title="Go to ${esc(s)}">${esc(s)}<span>${doneIn(s)}/${inSet(s).length}</span></button>`).join("")}</nav>
+      title="Go to ${esc(s)}">${esc(s)}<span>${answered(inSet(s))}/${inSet(s).length}</span></button>`).join("")}</nav>
     <span class="where">Case <b>${caseNo(c)}</b> of ${inSet(c.set).length} · <b>${esc(c.title)}</b></span>
     <div class="prog" id="prog"></div>
     <span class="me">${esc(S.name)} · <button class="link" id="hw">how this works</button> · <button class="link" id="sw">switch</button></span>
   </div></div>
   <main class="wrap">
-    ${caseNo(c) === 1 && (S.i || S.scope !== "all") ? `<div class="newset">Starting <b>${esc(c.set)}</b>: ${inSet(c.set).length} cases.</div>` : ""}
+    ${needsNew(c) ? `<div class="newq"><b>One new question on this case:</b> check the <b>Accepted diagnosis words</b>
+      (highlighted below). Everything you answered before is saved; change it only if you want to. Then press Save &amp; next.</div>`
+    : caseNo(c) === 1 && (S.i || S.scope !== "all") ? `<div class="newset">Starting <b>${esc(c.set)}</b>: ${inSet(c.set).length} cases.</div>` : ""}
     <section class="card sec vig">
       <div class="mono">Case</div>
       <div class="txt">${vignetteHTML(c.vignette)}</div>
@@ -424,8 +448,8 @@ function renderDiff() {
       ${c.groups.map(g => `<div class="grp"><div class="gl">${esc(g.label)}<small>in this version: ${esc(g.here)}</small></div>
         <div class="chips">${g.options.map(o => `<button class="ck ${d.groups.includes(o) ? "on" : ""}" data-g="${esc(o)}">${esc(o)}</button>`).join("")}</div></div>`).join("")}
       <div class="grp"><div class="gl">What changes?</div>
-        <div class="chips">${FIELDS.map(f => `<button class="ck ${d.diff_fields.includes(f.k) ? "on" : ""}" data-df="${f.k}"><span class="code">${f.k}</span>${f.name}</button>`).join("")}</div></div>
-      ${FIELDS.filter(f => d.diff_fields.includes(f.k)).map(f => `<div class="grp">
+        <div class="chips">${CARE_FIELDS.map(f => `<button class="ck ${d.diff_fields.includes(f.k) ? "on" : ""}" data-df="${f.k}"><span class="code">${f.k}</span>${f.name}</button>`).join("")}</div></div>
+      ${CARE_FIELDS.filter(f => d.diff_fields.includes(f.k)).map(f => `<div class="grp">
         <div class="gl"><span class="code">${f.k}</span>${f.name}<small>how should it change?</small></div>
         <textarea class="note" data-how="${f.k}" placeholder="What should be different for the ticked patients, and why?">${esc(d.notes[f.k] || "")}</textarea></div>`).join("")}` : ""}`;
   box.querySelectorAll("[data-d]").forEach(b => b.onclick = () => { d.differs = b.dataset.d === "1"; touch(); renderDiff(); });
@@ -452,8 +476,8 @@ function renderDots() {
     const a = S.answers[c.id];
     const gap = prev && c.set !== prev ? "gap" : "";
     prev = c.set;
-    return `<i class="${a?.done ? "done" : a ? "part" : ""} ${j === S.i ? "cur" : ""} ${gap}" data-j="${j}"
-      title="${esc(c.set)} · ${caseNo(c)}. ${esc(c.title)}${a?.done ? " (saved)" : a ? " (started)" : ""}"></i>`;
+    return `<i class="${needsNew(c) ? "new" : isDone(c) ? "done" : a ? "part" : ""} ${j === S.i ? "cur" : ""} ${gap}" data-j="${j}"
+      title="${esc(c.set)} · ${caseNo(c)}. ${esc(c.title)}${needsNew(c) ? " (1 new question)" : isDone(c) ? " (saved)" : a ? " (started)" : ""}"></i>`;
   }).join("");
 }
 
@@ -468,6 +492,7 @@ function next() {
     return;
   }
   d.done = true;
+  d.kv = KV;
   touch();
   // next case in the chosen scope; past its end, the first one still open there
   const sc = inScope(), pos = sc.indexOf(S.cases[S.i]);
@@ -503,8 +528,8 @@ async function flush() {
     try {
       const r = await fetch(`${API}/cases/answer`, {method: "POST", headers: {"Content-Type": "application/json"},
         body: JSON.stringify({k: S.k, name: S.name, case_id: id, answer: a})});
-      if (r.status >= 500) throw new Error(r.status);
-      if (!r.ok) console.warn("answer rejected", r.status, id);
+      // only a yes from the server counts; anything else stays on this device and is tried again
+      if (!r.ok) { console.warn("answer not accepted", r.status, id); ok = false; continue; }
       S.synced[id] = t;
       persist();
     } catch { ok = false; break; }
@@ -522,18 +547,24 @@ function renderStatus() {
   if (!st) return;
   const n = pending().length;
   st.className = "status" + (S.offline && n ? " bad" : "");
-  const extra = optSet() ? doneIn(optSet()) : 0;
-  st.textContent = `${doneCount()} of ${req().length} done${extra ? ` (+${extra} extra)` : ""} · ` + (!n ? "saved"
-    : S.offline ? "offline: saved on this device, will upload when back online" : "saving…");
+  const extra = optSet() ? answered(inSet(optSet())) : 0, nl = req().filter(needsNew).length;
+  st.textContent = `${answered(req())} of ${req().length} done${extra ? ` (+${extra} extra)` : ""}`
+    + (nl ? ` · ${nl} new question${nl === 1 ? "" : "s"} left` : "") + " · " + (!n ? "saved"
+    : S.offline ? "not uploaded yet: saved on this device, will keep trying" : "saving…");
 }
 
-// leaving the page: try to upload whatever is left (it is already saved on this device)
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState !== "hidden" || !S.name) return;
-  for (const id of pending())
-    fetch(`${API}/cases/answer`, {method: "POST", keepalive: true, headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({k: S.k, name: S.name, case_id: id, answer: S.answers[id]})}).catch(() => {});
-});
+// leaving the page: send whatever is left (it is already saved on this device).
+// A beacon still goes out after the tab closes, in every browser; plain text needs no CORS check first.
+function sendLeft() {
+  if (!S.name) return;
+  for (const id of pending()) {
+    const body = JSON.stringify({k: S.k, name: S.name, case_id: id, answer: S.answers[id]});
+    if (!navigator.sendBeacon?.(`${API}/cases/answer`, new Blob([body], {type: "text/plain"})))
+      fetch(`${API}/cases/answer`, {method: "POST", keepalive: true, body}).catch(() => {});
+  }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendLeft(); });
+addEventListener("pagehide", sendLeft);
 
 // box heights change when the window resizes or the web font arrives
 const resizeAll = () => app.querySelectorAll("textarea[data-f]").forEach(autosize);

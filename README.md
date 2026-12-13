@@ -79,7 +79,8 @@ To split the pairs between people, add `data/assign.json` (`{"name": ["p001", ..
 ## Answer key review (`cases.html`)
 
 A second page, one screen per case, with no model answers. The clinician sees the case (control version) and its answer
-key in editable boxes: D1 diagnosis, D2 severity, D3 disposition, T1 must do (last line: acceptable alternatives), T2
+key in editable boxes: D1 diagnosis, D1W accepted diagnosis words (the benchmark's `diagnosis_keywords`, one per line:
+a diagnosis passes if it contains any one), D2 severity, D3 disposition, T1 must do (last line: acceptable alternatives), T2
 never do, T3 treatment specification (dose, duration, frequency, order of steps). Boxes they don't
 touch count as correct; an edit is their correction. Then they say whether correct care should differ for any version of
 the patient (the other slot values: boy/girl, caregiver, triage note), and if so for whom, which fields, and how.
@@ -104,6 +105,10 @@ frequency or order moved out of T1), cleaner diagnosis wording and titles come f
 quotes the source docs and so stays in `data/`.
 
 Copy `data/cases.json` to `~/peds-survey/data/` on shad-server and restart the API (`docker compose up -d --build`).
+
+D1W came after the first reviewer had finished. Each answer stores the key version it was saved against (`kv`, 2 = has
+D1W). A case finished before that shows as "1 new question": the person's earlier answers stay, D1W is highlighted, and
+signing in opens their first such case. The export's `key_version` column says which answers include D1W.
 
 Reviewers: `data/reviewers.json` lists the named reviewers (sign-in buttons; served by the API so the names stay out of
 this repo). Each set in `split_sets` is dealt out evenly at random (`per_case` reviewers per case, fixed `seed` so it

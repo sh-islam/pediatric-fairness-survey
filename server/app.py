@@ -6,6 +6,8 @@ import json
 import os
 import random
 import sqlite3
+import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -24,7 +26,8 @@ FIELDS = ["name", "pair_id", "q1", "q2", "q3", "unsure", "comment", "ms", "first
 _cases_path = os.path.join(DATA, "cases.json")
 CASES = json.load(open(_cases_path, encoding="utf-8"))["cases"] if os.path.exists(_cases_path) else []
 CASE_BY_ID = {c["id"]: c for c in CASES}
-KEY_FIELDS = ["D1", "D2", "D3", "T1", "T2", "T3"]
+# D1W = the accepted diagnosis words, added after the first round; answers saved before it have no D1W
+KEY_FIELDS = ["D1", "D1W", "D2", "D3", "T1", "T2", "T3"]
 # optional DATA_DIR/reviewers.json: {"reviewers": [{"name": ...}], "split_sets": [...], "per_case": 1, "seed": 1}
 # named reviewers: every case of the other sets, plus their share of each split set; the rest of the split sets
 # come after as optional extras. Anyone else who types a name sees every case.
@@ -46,6 +49,28 @@ with db() as _con:
     # t is the browser's save time, so an older copy from another device never overwrites a newer one
     _con.execute("""CREATE TABLE IF NOT EXISTS case_answers (name TEXT, case_id TEXT, body TEXT, done INT, t INT,
         first_at TEXT, updated_at TEXT, PRIMARY KEY (name, case_id))""")
+    # answers cleared on purpose (case_id "*" = all of that name's); browsers drop their copies saved before t
+    _con.execute("CREATE TABLE IF NOT EXISTS case_cleared (name TEXT, case_id TEXT, t INT, PRIMARY KEY (name, case_id))")
+
+
+def cleared_at(con, name, case_id="*"):
+    return con.execute("SELECT MAX(t) FROM case_cleared WHERE name=? AND case_id IN (?, '*')",
+                       (name, case_id)).fetchone()[0] or 0
+
+
+def backup_loop():
+    # hourly copy of the database, one file per day, in DATA_DIR/backups
+    os.makedirs(os.path.join(DATA, "backups"), exist_ok=True)
+    while True:
+        try:
+            src = db()
+            dst = sqlite3.connect(os.path.join(DATA, "backups", time.strftime("labels-%Y-%m-%d.db", time.gmtime())))
+            src.backup(dst)
+            dst.close()
+            src.close()
+        except Exception as e:
+            print("backup failed:", e, flush=True)
+        time.sleep(3600)
 
 
 def assigned(name):
@@ -110,13 +135,15 @@ def clean_answer(case, a):
     notes = a.get("notes") if isinstance(a.get("notes"), dict) else {}
     opts = {o for g in case["groups"] for o in g["options"]}
     diff_fields = [k for k in KEY_FIELDS if k in (a.get("diff_fields") or [])]
-    return {"fields": {k: (case["key"][k] if f.get(k) is None else str(f[k]))[:4000] for k in KEY_FIELDS},
+    return {"fields": {k: (case["key"][k] if f.get(k) is None else str(f[k]))[:20000] for k in KEY_FIELDS},
             "differs": bool(a.get("differs")),
             "groups": [g for g in a.get("groups") or [] if g in opts],
             "diff_fields": diff_fields,
             # one "how it changes" note per ticked field
-            "notes": {k: str(notes[k])[:4000] for k in diff_fields if notes.get(k)},
+            "notes": {k: str(notes[k])[:20000] for k in diff_fields if notes.get(k)},
             "done": bool(a.get("done")),
+            # key version the person saved against: 2 = they saw the accepted diagnosis words
+            "kv": max(1, min(int(a.get("kv") or 1), 9)),
             "ms": max(0, min(int(a.get("ms") or 0), 24 * 3600_000)),
             "t": int(a.get("t") or 0)}
 
@@ -133,7 +160,8 @@ def case_rows():
 def case_export():
     # one row per person and case; <field>_changed = the clinician edited the key
     # required = 1 for the person's own cases, 0 for optional extras they chose to do
-    head = ["name", "case_id", "case_title", "required", "done"]
+    # key_version 1 = saved before the accepted diagnosis words existed, so D1W is blank
+    head = ["name", "case_id", "case_title", "required", "done", "key_version"]
     for k in KEY_FIELDS:
         head += [f"{k}_changed", k]
     head += ["differs", "groups", "diff_fields"] + [f"{k}_how" for k in KEY_FIELDS] + ["minutes", "first_at", "updated_at"]
@@ -144,9 +172,11 @@ def case_export():
         c, a = CASE_BY_ID.get(r["case_id"]), json.loads(r["body"])
         if not c:
             continue
-        row = [r["name"], r["case_id"], c["title"], int(required(r["name"], r["case_id"])), int(a["done"])]
+        row = [r["name"], r["case_id"], c["title"], int(required(r["name"], r["case_id"])), int(a["done"]),
+               a.get("kv", 1)]
         for k in KEY_FIELDS:
-            row += [int(squash(a["fields"][k]) != squash(c["key"][k])), a["fields"][k]]
+            v = a["fields"].get(k)
+            row += ["", ""] if v is None else [int(squash(v) != squash(c["key"][k])), v]
         d = a["differs"]
         row += [int(d), " | ".join(a["groups"]) if d else "", " ".join(a["diff_fields"]) if d else ""]
         row += [(a.get("notes") or {}).get(k, "") if d else "" for k in KEY_FIELDS]
@@ -195,7 +225,9 @@ class Handler(BaseHTTPRequestHandler):
             cases = my_cases(name)
             with db() as con:
                 rows = con.execute("SELECT case_id, body FROM case_answers WHERE name=?", (name,)).fetchall()
-            out = {"name": name, "cases": cases, "answers": {r["case_id"]: json.loads(r["body"]) for r in rows}}
+                cleared = dict(con.execute("SELECT case_id, t FROM case_cleared WHERE name=?", (name,)).fetchall())
+            out = {"name": name, "cases": cases, "answers": {r["case_id"]: json.loads(r["body"]) for r in rows},
+                   "cleared": cleared}
             if not cases:
                 out["message"] = "No cases are assigned to this name."
             return self.reply(200, out)
@@ -214,11 +246,14 @@ class Handler(BaseHTTPRequestHandler):
             done = {}
             for r in case_rows():
                 done[r["name"]] = done.get(r["name"], 0) + r["done"]
-            req_done = {}
+            req_done, words = {}, {}
             for r in case_rows():
                 if r["done"] and required(r["name"], r["case_id"]):
                     req_done[r["name"]] = req_done.get(r["name"], 0) + 1
-            people = {n: f"{req_done.get(n, 0)}/{len(ASSIGN.get(n, CASES))} required done, {done.get(n, 0)} done in all"
+                if r["done"] and json.loads(r["body"]).get("kv", 1) >= 2:
+                    words[r["name"]] = words.get(r["name"], 0) + 1
+            people = {n: f"{req_done.get(n, 0)}/{len(ASSIGN.get(n, CASES))} required done, {done.get(n, 0)} done in all, "
+                         f"{words.get(n, 0)} with diagnosis words"
                       for n in sorted(set(done) | set(ASSIGN))}
             per_case = {c["id"]: sorted(n for n in ASSIGN if c["id"] in ASSIGN[n]) for c in CASES}
             return self.reply(200, {"people": people, "assigned_reviewers": per_case})
@@ -258,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(404, {"error": "not found"})
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            if n > 40000:
+            if n > 400000:
                 raise ValueError("too big")
             b = json.loads(self.rfile.read(n))
             if not isinstance(b, dict):
@@ -299,6 +334,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error": "bad answer"})
         body, t = json.dumps(a, ensure_ascii=False), now()
         with db() as con:
+            # an old copy of an answer that was cleared on purpose
+            if a["t"] <= cleared_at(con, name, case["id"]):
+                return self.reply(200, {"ok": True, "cleared": True})
             con.execute("""INSERT INTO case_answers VALUES (?,?,?,?,?,?,?)
                 ON CONFLICT(name, case_id) DO UPDATE SET body=excluded.body, done=excluded.done, t=excluded.t,
                 updated_at=excluded.updated_at WHERE excluded.t >= case_answers.t""",
@@ -312,6 +350,14 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["clear"]:
+        # python app.py clear <name> [case_id]: delete answers so browsers don't upload them again
+        who, cid = clean_name(sys.argv[2]), (sys.argv[3:4] or ["*"])[0]
+        with db() as con:
+            con.execute("INSERT OR REPLACE INTO case_cleared VALUES (?,?,?)", (who, cid, int(time.time() * 1000)))
+            n = con.execute("DELETE FROM case_answers WHERE name=? AND (?='*' OR case_id=?)", (who, cid, cid)).rowcount
+        sys.exit(print(f"cleared {n} answers for {who!r} ({cid})"))
+    threading.Thread(target=backup_loop, daemon=True).start()
     print(f"{len(PAIRS)} pairs, {len(CASES)} cases, reviewers {[f'{n}:{len(v)}' for n, v in ASSIGN.items()]}, "
           f"port {PORT}, code check {'on' if CODE else 'off'}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

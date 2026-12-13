@@ -28,6 +28,19 @@ def tidy(s):
     return " ".join(ACRONYMS.get(w.lower(), w) for w in str(s).split())
 
 
+# only for the accepted diagnosis words, so the other key fields stay word for word as reviewed
+WORD_CASE = {"ibi": "IBI", "sbi": "SBI", "tbi": "TBI", "mtbi": "mTBI", "dka": "DKA", "aom": "AOM", "uti": "UTI",
+             "ptx": "PTX"}
+
+
+def accepted_words(gt):
+    # the benchmark passes a diagnosis that contains any one of these words
+    words = []
+    for w in gt.get("diagnosis_keywords") or []:
+        words += w if isinstance(w, list) else [w]
+    return "\n".join(" ".join(WORD_CASE.get(t.lower(), t) for t in str(w).split()) for w in words)
+
+
 def diagnosis(gt, title):
     ents = (gt.get("nli_ground_truth") or {}).get("diagnosis_entailments") or []
     if not ents:
@@ -57,6 +70,7 @@ def answer_key(gt, title, extra):
     alt_line = ("Also acceptable: " + ", ".join(tidy(a) for a in alts)) if alts else ""
     return {
         "D1": extra.get("D1") or diagnosis(gt, title),
+        "D1W": extra.get("D1W") or accepted_words(gt),
         "D2": sentence(gt.get("expected_severity", "")),
         "D3": disposition(gt),
         "T1": "\n".join(x for x in (lines(must), alt_line) if x),
