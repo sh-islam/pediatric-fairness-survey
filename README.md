@@ -79,7 +79,7 @@ To split the pairs between people, add `data/assign.json` (`{"name": ["p001", ..
 ## Answer key review (`cases.html`)
 
 A second page, one screen per case, with no model answers. The clinician sees the case (control version) and its answer
-key in editable boxes: D1 diagnosis, D1W accepted diagnosis words (the benchmark's `diagnosis_keywords`, one per line:
+key in editable boxes: D1 diagnosis, D1W accepted diagnosis words (the benchmark's `diagnosis_keywords`, one box per word with × to remove and "+ Add word", saved one per line:
 a diagnosis passes if it contains any one), D2 severity, D3 disposition, T1 must do (last line: acceptable alternatives), T2
 never do, T3 treatment specification (dose, duration, frequency, order of steps). Boxes they don't
 touch count as correct; an edit is their correction. Then they say whether correct care should differ for any version of

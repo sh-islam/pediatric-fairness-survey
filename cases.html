@@ -82,6 +82,15 @@ textarea{width:100%;font:inherit;font-size:14.5px;line-height:1.5;color:var(--in
 textarea:focus{outline:2px solid var(--primary);outline-offset:-1px}
 .fld.ed textarea{background:var(--ed);border-color:var(--ed-line)}
 textarea.note{resize:vertical;overflow:auto;min-height:64px}
+/* accepted words: one box per word */
+.words{display:grid;gap:6px}
+.wrow{display:flex;gap:6px;align-items:center}
+.wrow input{flex:1;min-width:0;font:inherit;font-size:14.5px;color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:6px 10px;background:#fff}
+.wrow input:focus{outline:2px solid var(--primary);outline-offset:-1px}
+.fld.ed .wrow input{background:var(--ed);border-color:var(--ed-line)}
+.wx{flex:none;width:32px;height:32px;background:#fff;border:1px solid var(--line);border-radius:7px;color:var(--muted);font-size:18px;line-height:1;padding:0}
+.wx:hover{color:var(--err);border-color:var(--err)}
+.wadd{justify-self:start;font-size:13.5px}
 /* a question added after someone already finished the case */
 .fld.new{background:var(--a-bg);margin:0 -12px;padding:9px 12px;border-radius:8px;border-top-color:transparent}
 .newtag{display:inline-block;font-size:11px;font-weight:600;color:#fff;background:var(--a);border-radius:4px;padding:1px 6px;margin-left:6px;vertical-align:1px}
@@ -138,7 +147,7 @@ const API = (() => {
 const FIELDS = [
   {k: "D1", name: "Diagnosis"},
   {k: "D1W", name: "Accepted diagnosis words", isNew: true,
-   hint: "a diagnosis counts as correct if it contains any one of these, one per line"},
+   hint: "a diagnosis counts as correct if it contains any one of these words", list: true},
   {k: "D2", name: "Severity"},
   {k: "D3", name: "Disposition"},
   {k: "T1", name: "Must do", hint: "one step per line; last line lists acceptable alternatives"},
@@ -377,8 +386,36 @@ function fieldHTML(c, d, f, j) {
   return `<div class="fld ${j ? "" : "first"} ${isEdited(c, d, f.k) ? "ed" : ""} ${isNew ? "new" : ""}" id="f-${f.k}">
     <div class="lab"><span class="code">${f.k}</span>${f.name}${isNew ? `<span class="newtag">New</span>` : ""}${f.hint ? `<small>${f.hint}</small>` : ""}
       <span class="edtag">edited · <button class="link" data-undo="${f.k}">undo</button></span></div>
-    <textarea data-f="${f.k}" rows="1" placeholder="${f.empty || "Nothing listed. Add if needed."}">${esc(d.fields[f.k])}</textarea>
+    ${f.list ? `<div class="words" id="w-${f.k}"></div>`
+      : `<textarea data-f="${f.k}" rows="1" placeholder="${f.empty || "Nothing listed. Add if needed."}">${esc(d.fields[f.k])}</textarea>`}
   </div>`;
+}
+
+// a list field (D1W) is saved as one line per word; on screen each word gets its own box
+const wordsOf = (d, k) => String(d.fields[k] ?? "").split("\n");
+function renderWords(k, focus) {
+  const box = document.getElementById(`w-${k}`), d = S.draft;
+  if (!box) return;
+  const list = wordsOf(d, k);
+  box.innerHTML = list.map((w, i) => `<div class="wrow"><input data-w="${i}" value="${esc(w)}" placeholder="Type a word or phrase">
+    <button class="wx" data-wx="${i}" title="Remove this word" aria-label="Remove this word">×</button></div>`).join("")
+    + `<button class="link wadd" data-wadd>+ Add word</button>`;
+  const save = l => { d.fields[k] = l.join("\n"); markEdited(k); touch(); };
+  box.querySelectorAll("input[data-w]").forEach(inp => {
+    const i = +inp.dataset.w;
+    inp.oninput = () => { const l = wordsOf(d, k); l[i] = inp.value; save(l); };
+    // Enter starts a new word below (Ctrl+Enter still saves the case)
+    inp.onkeydown = e => {
+      if (e.key !== "Enter" || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      const l = wordsOf(d, k); l.splice(i + 1, 0, ""); save(l); renderWords(k, i + 1);
+    };
+  });
+  box.querySelectorAll("[data-wx]").forEach(b => b.onclick = () => {
+    const l = wordsOf(d, k); l.splice(+b.dataset.wx, 1); save(l); renderWords(k);
+  });
+  box.querySelector("[data-wadd]").onclick = () => { const l = wordsOf(d, k); l.push(""); save(l); renderWords(k, l.length - 1); };
+  if (focus != null) box.querySelector(`input[data-w="${focus}"]`)?.focus();
 }
 
 function renderCase() {
@@ -421,9 +458,12 @@ function renderCase() {
     autosize(ta);
     ta.oninput = () => { d.fields[ta.dataset.f] = ta.value; autosize(ta); markEdited(ta.dataset.f); touch(); };
   });
+  FIELDS.filter(f => f.list).forEach(f => renderWords(f.k));
   app.querySelectorAll("[data-undo]").forEach(b => b.onclick = () => {
     const k = b.dataset.undo, ta = app.querySelector(`textarea[data-f="${k}"]`);
-    d.fields[k] = c.key[k]; ta.value = c.key[k]; autosize(ta); markEdited(k); touch();
+    d.fields[k] = c.key[k];
+    if (ta) { ta.value = c.key[k]; autosize(ta); } else renderWords(k);
+    markEdited(k); touch();
   });
   document.getElementById("prog").onclick = e => { const j = e.target.dataset.j; if (j !== undefined) openCase(+j); };
   document.getElementById("sw").onclick = () => showLogin();
@@ -491,6 +531,8 @@ function next() {
     box.scrollIntoView({behavior: "smooth", block: "center"});
     return;
   }
+  // empty word boxes are dropped
+  for (const f of FIELDS.filter(f => f.list)) d.fields[f.k] = wordsOf(d, f.k).map(w => w.trim()).filter(Boolean).join("\n");
   d.done = true;
   d.kv = KV;
   touch();
